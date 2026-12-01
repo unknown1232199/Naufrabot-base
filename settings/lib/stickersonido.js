@@ -30,49 +30,76 @@ async function baileys() {
 }
 const pick = (b, k) => b[k] || (b.default && b.default[k])
 
-// ---------------------------------------------------------------- protobuf a mano
-function varint(n) {
-  const out = []
-  n = Number(n)
-  while (n > 127) { out.push((n & 0x7f) | 0x80); n = Math.floor(n / 128) }
-  out.push(n)
-  return Buffer.from(out)
-}
-// campo "length-delimited" (tipo 2): tag + largo + bytes
-const campo = (num, bytes) => Buffer.concat([varint(num * 8 + 2), varint(bytes.length), Buffer.from(bytes)])
+// ---------------------------------------------------------------- codec nativo de sound stickers para Baileys rc14
+const INSTALLED = Symbol.for('naufra.soundStickerCodec.installed')
+const ATTACHMENT = Symbol.for('naufra.soundStickerCodec.attachment')
+const pendingWeak = new WeakMap()
+const pendingByHash = new Map()
 
-// Message con audioStickerMessage, en bytes
-function armarBytes(proto, stickerMessage, audioMessage) {
-  const stickerBytes = proto.Message.StickerMessage.encode(stickerMessage).finish()
-  const audioBytes = proto.Message.AudioMessage.encode(audioMessage).finish()
-  const stickerConSonido = Buffer.concat([Buffer.from(stickerBytes), campo(26, audioBytes)]) // StickerMessage.audioMessage = 26
-  const mensajeInterno = campo(26, stickerConSonido)                                          // Message.stickerMessage = 26
-  const futureProof = campo(1, mensajeInterno)                                                // FutureProofMessage.message = 1
-  return campo(134, futureProof)                                                              // Message.audioStickerMessage = 134
+function cloneOmit(obj, omitted) {
+  const copy = Object.create(Object.getPrototypeOf(obj) || Object.prototype)
+  for (const key of Object.keys(obj)) if (!omitted.has(key)) copy[key] = obj[key]
+  return copy
 }
 
-// Baileys codifica con proto.Message.encode(...). Para nuestros mensajes (marcados con __crudo)
-// se devuelven los bytes ya armados, también cuando Baileys los envuelve para tus otros dispositivos.
-let parcheado = false
-function parchearEncode(proto) {
-  if (parcheado) return
-  parcheado = true
-  const orig = proto.Message.encode.bind(proto.Message)
-  const comoWriter = bytes => ({ finish: () => new Uint8Array(bytes) })
-  proto.Message.encode = function (m, w) {
-    if (m && m.__crudo && !w) return comoWriter(m.__crudo)
-    const dsm = m && m.deviceSentMessage
-    if (!w && dsm && dsm.message && dsm.message.__crudo) {
-      const resto = { ...m }; delete resto.deviceSentMessage
-      const base = Buffer.from(orig(resto).finish())
-      const partes = []
-      if (dsm.destinationJid) partes.push(campo(1, Buffer.from(String(dsm.destinationJid))))
-      partes.push(campo(2, dsm.message.__crudo))
-      if (dsm.phash) partes.push(campo(3, Buffer.from(String(dsm.phash))))
-      return comoWriter(Buffer.concat([base, campo(31, Buffer.concat(partes))])) // Message.deviceSentMessage = 31
-    }
-    return orig(m, w)
+function registrarAudioSticker(stickerMessage, audioBytes) {
+  const entry = { audioBytes: Buffer.from(audioBytes), premium: 0, emojis: '🔊', ts: Date.now() }
+  pendingWeak.set(stickerMessage, entry)
+  try { Object.defineProperty(stickerMessage, ATTACHMENT, { value: entry, enumerable: false, configurable: true }) } catch (e) {}
+  if (stickerMessage.fileEncSha256) {
+    const key = Buffer.from(stickerMessage.fileEncSha256).toString('hex')
+    pendingByHash.set(key, entry)
   }
+}
+
+function buscarAudioSticker(stickerMessage) {
+  if (!stickerMessage || typeof stickerMessage !== 'object') return null
+  if (stickerMessage[ATTACHMENT]) return stickerMessage[ATTACHMENT]
+  if (pendingWeak.has(stickerMessage)) return pendingWeak.get(stickerMessage)
+  if (stickerMessage.fileEncSha256) {
+    const key = Buffer.from(stickerMessage.fileEncSha256).toString('hex')
+    const entry = pendingByHash.get(key)
+    if (entry && Date.now() - entry.ts < 10 * 60 * 1000) return entry
+    pendingByHash.delete(key)
+  }
+  return null
+}
+
+function instalarCodec(proto) {
+  if (proto.Message[INSTALLED]) return
+  const originalEncode = proto.Message.encode
+  const hasNativeAudio = Object.prototype.hasOwnProperty.call(proto.Message.StickerMessage.prototype || {}, 'audioMessage')
+
+  function escribirStickerConAudio(writer, sticker, attachment) {
+    writer.uint32((26 << 3) | 2).fork()
+    const clean = hasNativeAudio
+      ? cloneOmit(sticker, new Set(['premium', 'emojis', 'audioMessage']))
+      : sticker
+    proto.Message.StickerMessage.encode(clean, writer)
+    writer.uint32((24 << 3) | 0).uint32(attachment.premium || 0)
+    if (attachment.emojis) writer.uint32((25 << 3) | 2).string(attachment.emojis)
+    if (attachment.audioBytes?.length) writer.uint32((26 << 3) | 2).bytes(attachment.audioBytes)
+    writer.ldelim()
+  }
+
+  proto.Message.encode = function encodeConAudioSticker(message, writer) {
+    if (message && typeof message === 'object' && message.stickerMessage) {
+      const attachment = buscarAudioSticker(message.stickerMessage)
+      if (attachment) {
+        const rest = cloneOmit(message, new Set(['stickerMessage', 'audioStickerMessage']))
+        const out = originalEncode.call(this, rest, writer)
+        out.uint32((134 << 3) | 2).fork()
+        out.uint32((1 << 3) | 2).fork()
+        escribirStickerConAudio(out, message.stickerMessage, attachment)
+        out.ldelim()
+        out.ldelim()
+        return out
+      }
+    }
+    return originalEncode.call(this, message, writer)
+  }
+
+  Object.defineProperty(proto.Message, INSTALLED, { value: true, enumerable: false })
 }
 
 // ---------------------------------------------------------------- audio
@@ -99,54 +126,175 @@ async function tieneSonido(buffer) {
   }
 }
 
-async function aOpus(buffer) {
+async function aOpus(buffer, maxSeg = MAX_SEG) {
   const id = crypto.randomBytes(6).toString('hex')
   const entrada = path.join(os.tmpdir(), id + '.in'), salida = path.join(os.tmpdir(), id + '.ogg')
   fs.writeFileSync(entrada, buffer)
   try {
-    // máx. 10 s, mono, Opus 48 kbps → muy por debajo del límite de 1 MB
-    await ffmpeg(['-y', '-i', entrada, '-vn', '-t', String(MAX_SEG), '-c:a', 'libopus', '-b:a', '48k', '-ac', '1', '-ar', '48000', '-application', 'voip', salida])
-    const seg = Math.max(1, Math.min(MAX_SEG, await duracion(salida)))
-    return { ogg: fs.readFileSync(salida), seg }
+    await ffmpeg(['-y', '-hide_banner', '-loglevel', 'error', '-i', entrada, '-vn', '-map', '0:a:0', '-t', String(maxSeg), '-ar', '48000', '-ac', '1', '-c:a', 'libopus', '-b:a', '32k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', salida])
+    const ogg = fs.readFileSync(salida)
+    const seg = Math.max(1, Math.min(maxSeg, await duracion(salida)))
+    const soundSha256 = crypto.createHash('sha256').update(ogg).digest('base64')
+    if (ogg.subarray(0, 4).toString() !== 'OggS') throw new Error('FFmpeg no generó un OGG válido')
+    return { ogg, seg, soundSha256 }
   } finally {
     try { fs.unlinkSync(entrada) } catch (e) {}
     try { fs.unlinkSync(salida) } catch (e) {}
   }
 }
 
+// ---------------------------------------------------------------- WebP EXIF de WhatsApp: el hash debe coincidir con el OGG subido
+function chunkWebp(name, data) {
+  const pad = data.length & 1
+  const out = Buffer.alloc(8 + data.length + pad)
+  out.write(name, 0, 4, 'ascii')
+  out.writeUInt32LE(data.length, 4)
+  data.copy(out, 8)
+  return out
+}
+function leerChunksWebp(buf) {
+  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') throw new Error('WebP inválido')
+  const out = []
+  let p = 12
+  while (p + 8 <= buf.length) {
+    const name = buf.toString('ascii', p, p + 4)
+    const len = buf.readUInt32LE(p + 4)
+    if (p + 8 + len > buf.length) throw new Error('WebP truncado: ' + name)
+    out.push({ name, data: buf.subarray(p + 8, p + 8 + len) })
+    p += 8 + len + (len & 1)
+  }
+  return out
+}
+function escribir24(buf, p, n) {
+  buf[p] = n & 255
+  buf[p + 1] = (n >> 8) & 255
+  buf[p + 2] = (n >> 16) & 255
+}
+function dimensionesWebp(chunks) {
+  const x = chunks.find(c => c.name === 'VP8X')
+  if (x && x.data.length >= 10) return { w: x.data.readUIntLE(4, 3) + 1, h: x.data.readUIntLE(7, 3) + 1 }
+  const l = chunks.find(c => c.name === 'VP8L')
+  if (l && l.data.length >= 5 && l.data[0] === 0x2f) {
+    const bits = l.data.readUInt32LE(1)
+    return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 }
+  }
+  const v = chunks.find(c => c.name === 'VP8 ')
+  if (v && v.data.length >= 10) return { w: v.data.readUInt16LE(6) & 0x3fff, h: v.data.readUInt16LE(8) & 0x3fff }
+  throw new Error('No pude leer las dimensiones del WebP')
+}
+function exifWhatsApp(chunks, soundSha256) {
+  let meta = {}
+  const old = chunks.find(c => c.name === 'EXIF')
+  if (old) {
+    const i = old.data.indexOf(Buffer.from('{'))
+    if (i >= 0) { try { meta = JSON.parse(old.data.subarray(i).toString('utf8')) } catch (e) {} }
+  }
+  meta['sticker-pack-id'] = meta['sticker-pack-id'] || 'https://github.com/NaufraZapp/Naufrabot-base'
+  meta['sticker-pack-name'] = meta['sticker-pack-name'] || 'NaufraBot'
+  meta['sticker-pack-publisher'] = meta['sticker-pack-publisher'] || 'Naufra'
+  meta.emojis = ['🔊']
+  meta['sound-sha256'] = soundSha256
+
+  const json = Buffer.from(JSON.stringify(meta), 'utf8')
+  const head = Buffer.alloc(26)
+  head[0] = 0x4d; head[1] = 0x4d; head[2] = 0; head[3] = 0x2a
+  head.writeUInt32BE(8, 4)
+  head.writeUInt16BE(1, 8)
+  head.writeUInt16BE(0x5741, 10)
+  head.writeUInt16BE(7, 12)
+  head.writeUInt32BE(json.length, 14)
+  head.writeUInt32BE(26, 18)
+  head.writeUInt32BE(0, 22)
+  return Buffer.concat([head, json])
+}
+function prepararWebpSonido(webp, soundSha256, durationMs) {
+  const chunks = leerChunksWebp(webp)
+  const dims = dimensionesWebp(chunks)
+  const oldX = chunks.find(c => c.name === 'VP8X')
+  const oldFlags = oldX?.data?.[0] || 0
+  const hasAnim = chunks.some(c => c.name === 'ANIM') && chunks.some(c => c.name === 'ANMF')
+  let frames = chunks
+  let anim = hasAnim
+  if (!hasAnim) {
+    const imageParts = chunks.filter(c => ['ALPH', 'VP8 ', 'VP8L'].includes(c.name))
+    if (!imageParts.some(c => c.name === 'VP8 ' || c.name === 'VP8L')) throw new Error('WebP sin imagen VP8/VP8L')
+    const frameHeader = Buffer.alloc(16)
+    escribir24(frameHeader, 0, 0); escribir24(frameHeader, 3, 0)
+    escribir24(frameHeader, 6, dims.w - 1); escribir24(frameHeader, 9, dims.h - 1)
+    escribir24(frameHeader, 12, Math.max(100, Math.min(10000, Math.round(durationMs || 1000))))
+    frameHeader[15] = 0x02
+    const frameData = Buffer.concat(imageParts.map(c => chunkWebp(c.name, c.data)))
+    const kept = chunks.filter(c => !['VP8X', 'EXIF', 'ALPH', 'VP8 ', 'VP8L'].includes(c.name))
+    frames = [
+      { name: 'VP8X', data: Buffer.alloc(10) },
+      ...kept.filter(c => c.name === 'ICCP'),
+      { name: 'ANIM', data: Buffer.alloc(6) },
+      { name: 'ANMF', data: Buffer.concat([frameHeader, frameData]) },
+      ...kept.filter(c => c.name !== 'ICCP')
+    ]
+    anim = true
+  }
+  const vp8x = Buffer.alloc(10)
+  if (oldX?.data?.length >= 10) oldX.data.copy(vp8x)
+  vp8x[0] = oldFlags | 0x08 | (anim ? 0x02 : 0)
+  escribir24(vp8x, 4, dims.w - 1)
+  escribir24(vp8x, 7, dims.h - 1)
+  const body = Buffer.concat([
+    chunkWebp('VP8X', vp8x),
+    ...frames.filter(c => c.name !== 'VP8X' && c.name !== 'EXIF').map(c => chunkWebp(c.name, c.data)),
+    chunkWebp('EXIF', exifWhatsApp(chunks, soundSha256))
+  ])
+  const riff = Buffer.alloc(12)
+  riff.write('RIFF', 0, 4, 'ascii')
+  riff.writeUInt32LE(4 + body.length, 4)
+  riff.write('WEBP', 8, 4, 'ascii')
+  return Buffer.concat([riff, body])
+}
+
 // ---------------------------------------------------------------- envío
-async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
+async function enviar(sock, jid, webp, animado, audioBuffer, quoted, maxSeg = MAX_SEG) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
-  const { ogg, seg } = await aOpus(audioBuffer)
+  const generate = pick(b, 'generateWAMessage')
+  if (!prepare || !generate) throw new Error('Baileys no exporta prepareWAMessageMedia/generateWAMessage')
+  instalarCodec(proto)
 
-  try {
-    parchearEncode(proto)
-    const opts = { upload: sock.waUploadToServer }
-    const s = await prepare({ sticker: webp }, opts)
-    const a = await prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
-    const stickerMessage = s.stickerMessage
-    const audioMessage = a.audioMessage
-    stickerMessage.isAnimated = !!animado
-    stickerMessage.width = stickerMessage.width || 512
-    stickerMessage.height = stickerMessage.height || 512
-    audioMessage.seconds = seg
-    if (quoted && quoted.key) {
-      stickerMessage.contextInfo = { stanzaId: quoted.key.id, participant: quoted.key.participant || quoted.key.remoteJid, quotedMessage: quoted.message }
-    }
-    const bytes = armarBytes(proto, stickerMessage, audioMessage)
-    const genId = pick(b, 'generateMessageIDV2') || pick(b, 'generateMessageID')
-    const messageId = genId.length ? genId(sock.user && sock.user.id) : genId()
-    await sock.relayMessage(jid, { __crudo: bytes, audioStickerMessage: {} }, { messageId })
-    return { ok: true }
-  } catch (e) {
-    console.log('[stickersonido] envío como sticker con sonido falló, mando por separado:', e.message)
-    // Respaldo: sticker + nota de voz
-    await sock.sendMessage(jid, { sticker: webp }, { quoted })
-    await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted })
-    return { ok: false, error: e.message }
-  }
+  const { ogg, seg, soundSha256 } = await aOpus(audioBuffer, maxSeg)
+  const webpSonido = prepararWebpSonido(webp, soundSha256, seg * 1000)
+  const userJid = sock.authState?.creds?.me?.id || sock.user?.id
+  if (!userJid) throw new Error('No se encontró el JID autenticado de Baileys')
+
+  const t0 = Date.now()
+  const audioPrepared = await prepare({
+    audio: ogg,
+    mimetype: 'audio/ogg; codecs=opus',
+    ptt: false,
+    seconds: seg
+  }, { upload: sock.waUploadToServer })
+  const audioMessage = audioPrepared.audioMessage
+  const audioBytes = proto.Message.AudioMessage.encode(audioMessage).finish()
+
+  const full = await generate(jid, {
+    sticker: webpSonido,
+    mimetype: 'image/webp',
+    isAnimated: true,
+    width: 512,
+    height: 512
+  }, {
+    userJid,
+    upload: sock.waUploadToServer,
+    quoted
+  })
+  if (!full.message?.stickerMessage) throw new Error('Baileys no generó stickerMessage')
+  full.message.stickerMessage.isAnimated = true
+  full.message.stickerMessage.width = 512
+  full.message.stickerMessage.height = 512
+  registrarAudioSticker(full.message.stickerMessage, audioBytes)
+
+  await sock.relayMessage(jid, full.message, { messageId: full.key.id })
+  console.log('[stickersonido] audio OGG:', ogg.length, 'bytes |', seg, 's | WebP+EXIF:', webpSonido.length, 'bytes | subida y envío:', Date.now() - t0, 'ms')
+  return { ok: true }
 }
 
 // ---------------------------------------------------------------- comando
@@ -202,7 +350,7 @@ Y listo: un sticker que suena al tocarlo 🎶`)
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
   if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
     try {
-      const r = await enviar(naufra, from, webp, animado, buf, info)
+      const r = await enviar(naufra, from, webp, animado, buf, info, 5)
       if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
     } catch (e) {
       console.log('[stickersonido] video:', e.message)
