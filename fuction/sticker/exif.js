@@ -7,70 +7,57 @@ const path = require("path")
 
 
 async function imageToWebp (media) {
-
-    const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
-    const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.jpg`)
-
+    const id = Crypto.randomBytes(6).toString('hex')
+    const tmpFileOut = path.join(tmpdir(), id + '.webp')
+    const tmpFileIn = path.join(tmpdir(), id + '.jpg')
     fs.writeFileSync(tmpFileIn, media)
-
-    await new Promise((resolve, reject) => {
-        ff(tmpFileIn)
-            .on("error", reject)
-            .on("end", () => resolve(true))
-            .addOutputOptions([
-                "-vcodec",
-                "libwebp",
-                "-vf",
-                "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15, pad=320:320:-1:-1:color=white@0.0, split [a][b]; [a] palettegen=reserve_transparent=on:transparency_color=ffffff [p]; [b][p] paletteuse"
-            ])
-            .toFormat("webp")
-            .save(tmpFileOut)
-    })
-
-    const buff = fs.readFileSync(tmpFileOut)
-    fs.unlinkSync(tmpFileOut)
-    fs.unlinkSync(tmpFileIn)
-    return buff
+    try {
+        await new Promise((resolve, reject) => {
+            ff(tmpFileIn)
+                .on("error", reject)
+                .on("end", resolve)
+                .outputOptions([
+                    "-vcodec", "libwebp",
+                    "-vf", "scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1:color=white@0.0",
+                    "-frames:v", "1", "-lossless", "0", "-q:v", "75",
+                    "-compression_level", "3", "-threads", "1"
+                ])
+                .toFormat("webp")
+                .save(tmpFileOut)
+        })
+        return fs.readFileSync(tmpFileOut)
+    } finally {
+        try { fs.unlinkSync(tmpFileIn) } catch (e) {}
+        try { fs.unlinkSync(tmpFileOut) } catch (e) {}
+    }
 }
 
 async function videoToWebp (media) {
-
-    const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
-    const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.mp4`)
-
+    const id = Crypto.randomBytes(6).toString('hex')
+    const tmpFileOut = path.join(tmpdir(), id + '.webp')
+    const tmpFileIn = path.join(tmpdir(), id + '.mp4')
     fs.writeFileSync(tmpFileIn, media)
-
-    await new Promise((resolve, reject) => {
-        ff(tmpFileIn)
-            .on("error", reject)
-            .on("end", () => resolve(true))
-            .addOutputOptions([
-                "-vcodec",
-                "libwebp",
-                "-vf",
-                "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15, pad=320:320:-1:-1:color=white@0.0, split [a][b]; [a] palettegen=reserve_transparent=on:transparency_color=ffffff [p]; [b][p] paletteuse",
-                "-loop",
-                "0",
-                "-ss",
-                "00:00:00",
-                "-t",
-                "00:00:10",
-                "-preset",
-                "default",
-                "-an",
-                "-vsync",
-                "0"
-            ])
-            .toFormat("webp")
-            .save(tmpFileOut)
-    })
-
-    const buff = fs.readFileSync(tmpFileOut)
-    fs.unlinkSync(tmpFileOut)
-    fs.unlinkSync(tmpFileIn)
-    return buff
+    try {
+        await new Promise((resolve, reject) => {
+            ff(tmpFileIn)
+                .on("error", reject)
+                .on("end", resolve)
+                .outputOptions([
+                    "-vcodec", "libwebp",
+                    "-vf", "fps=12,scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1:color=white@0.0",
+                    "-loop", "0", "-t", "10", "-an", "-vsync", "0",
+                    "-preset", "default", "-lossless", "0", "-q:v", "60",
+                    "-compression_level", "3", "-threads", "1"
+                ])
+                .toFormat("webp")
+                .save(tmpFileOut)
+        })
+        return fs.readFileSync(tmpFileOut)
+    } finally {
+        try { fs.unlinkSync(tmpFileIn) } catch (e) {}
+        try { fs.unlinkSync(tmpFileOut) } catch (e) {}
+    }
 }
-
 async function writeExifImg (media, metadata) {
     let wMedia = await imageToWebp(media)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
