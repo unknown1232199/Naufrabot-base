@@ -179,7 +179,7 @@ const cacheSet = (jid, data) => groupCache.set(jid, { data, t: Date.now() })
 // ══════════════════════════════════════════════════════════
 async function startProo() {
   console.log(banner.string);
-  console.log(chalk.cyanBright("🔥 NaufraBot Base V6"));
+  console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-B"));
   console.log(chalk.cyan("📡 Conexión: " + _conexion.texto() + " · Baileys " + (_conexion.info.version || "?")));
 
   // Estado de sesión
@@ -203,18 +203,8 @@ async function startProo() {
     msgRetryCounterCache,
     syncFullHistory: false,
   });
-  // Esperar una señal real de inicio del socket antes de solicitar el código.
-  let socketCanPair = false;
-  let notifySocketReady;
-  const socketReady = new Promise((resolve) => { notifySocketReady = resolve; });
-
-  // 🔄 Monitorear la conexión desde el inicio para no perder el motivo
-  // si WhatsApp cierra el WebSocket durante el emparejamiento.
+  // 🔄 Monitorear la conexión desde el inicio para registrar cierres reales.
   Naufra.ev.on("connection.update", async (update) => {
-    if (update.connection === "connecting" || update.qr) {
-      socketCanPair = true;
-      notifySocketReady();
-    }
     const { connection, lastDisconnect } = update;
 
     if (connection === "close") {
@@ -265,21 +255,12 @@ async function startProo() {
       process.exit(1);
     }
 
-    // Esperar a que Baileys confirme que el socket comenzó a conectarse.
-    // Un retraso fijo no garantiza que el WebSocket esté listo.
-    if (!socketCanPair) {
-      console.log(chalk.yellow("⌛ Esperando que WhatsApp inicie la conexión..."));
-      let timeoutId;
-      try {
-        await Promise.race([
-          socketReady,
-          new Promise((_, reject) => {
-            timeoutId = setTimeout(() => reject(new Error("WhatsApp no inició la conexión en 30 segundos")), 30000);
-          })
-        ]);
-      } finally {
-        clearTimeout(timeoutId);
-      }
+    // Baileys rc14 puede emitir "connecting" antes de que el WebSocket acepte envíos.
+    // Esperamos 10 segundos completos y verificamos que el socket no se haya cerrado.
+    console.log(chalk.yellow("⌛ Preparando WebSocket de WhatsApp (10 segundos)..."));
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+    if (Naufra.ws?.readyState !== undefined && Naufra.ws.readyState !== 1) {
+      throw new Error("El WebSocket todavía no está abierto (readyState: " + Naufra.ws.readyState + ")");
     }
 
     console.log(chalk.yellow("⌛ Solicitando código de vinculación..."));
