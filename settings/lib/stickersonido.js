@@ -99,6 +99,37 @@ async function tieneSonido(buffer) {
   }
 }
 
+async function ajustarVideo(buffer) {
+  const id = crypto.randomBytes(6).toString('hex')
+  const entrada = path.join(os.tmpdir(), id + '.in.mp4')
+  const salida = path.join(os.tmpdir(), id + '.out.mp4')
+  fs.writeFileSync(entrada, buffer)
+  try {
+    const dur = await new Promise((ok, mal) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', entrada], (e, out) => {
+      if (e) return mal(e)
+      const n = Number(String(out).trim())
+      return Number.isFinite(n) && n > 0 ? ok(n) : mal(new Error('No se pudo leer la duración del video'))
+    }))
+    if (dur <= MAX_SEG) return buffer
+    const factor = dur / MAX_SEG
+    const tieneAudio = await new Promise(ok => execFile('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', entrada], (e, out) => ok(!e && !!String(out).trim())))
+    const filtros = []
+    let restante = factor
+    while (restante > 2) { filtros.push('atempo=2'); restante /= 2 }
+    filtros.push('atempo=' + restante.toFixed(6))
+    const args = ['-y', '-i', entrada, '-map', '0:v:0', '-vf', 'setpts=PTS/' + factor.toFixed(8)]
+    if (tieneAudio) args.push('-map', '0:a:0?', '-af', filtros.join(','))
+    args.push('-t', String(MAX_SEG), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-pix_fmt', 'yuv420p')
+    if (tieneAudio) args.push('-c:a', 'aac', '-b:a', '96k')
+    args.push('-movflags', '+faststart', salida)
+    await ffmpeg(args)
+    return fs.readFileSync(salida)
+  } finally {
+    try { fs.unlinkSync(entrada) } catch (e) {}
+    try { fs.unlinkSync(salida) } catch (e) {}
+  }
+}
+
 async function aOpus(buffer) {
   const id = crypto.randomBytes(6).toString('hex')
   const entrada = path.join(os.tmpdir(), id + '.in'), salida = path.join(os.tmpdir(), id + '.ogg')
@@ -178,11 +209,11 @@ async function iniciar(ctx) {
 3️⃣ Si es foto, GIF o sticker, luego envía un *audio o nota de voz* (máx. ${MAX_SEG} s)
 
 Y listo: un sticker que suena al tocarlo 🎶`)
-  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 10) return void reply('🎞️ El video debe durar máximo 10 segundos.')
 
   let webp, animado = false, buf
   try {
     buf = await bufferDe(naufra, sel.media, sel.tipo, sel.cit, from)
+    if (sel.tipo === 'video') buf = await ajustarVideo(buf)
     if (sel.tipo === 'sticker') {
       webp = buf
       animado = !!sel.media.isAnimated
@@ -247,4 +278,4 @@ async function alRecibir(sock, info, chat) {
   return true
 }
 
-module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido }
+module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido, _ajustarVideo: ajustarVideo }
