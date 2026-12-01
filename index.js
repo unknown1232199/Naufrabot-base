@@ -177,13 +177,18 @@ const cacheSet = (jid, data) => groupCache.set(jid, { data, t: Date.now() })
 // ══════════════════════════════════════════════════════════
 // 🔌 CONEXIÓN A WHATSAPP
 // ══════════════════════════════════════════════════════════
+let reconexionTimer = null;
+let intentosReconexion = 0;
+
 async function startProo() {
   console.log(banner.string);
   console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-B"));
   console.log(chalk.cyan("📡 Conexión: " + _conexion.texto() + " · Baileys " + (_conexion.info.version || "?")));
 
-  // Estado de sesión
-  const { state, saveCreds } = await useMultiFileAuthState("./session");
+  // La sesión queda en una ruta absoluta y persistente dentro del proyecto.
+  const sessionDir = require("path").resolve(__dirname, "session");
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
   // WhatsApp puede rechazar con 405 la versión fija publicada por Baileys.
   // Primero consultamos la revisión viva de web.whatsapp.com; si falla, usamos
   // la versión de respaldo de Baileys y dejamos el origen visible en el registro.
@@ -220,6 +225,9 @@ async function startProo() {
     msgRetryCounterCache,
     syncFullHistory: false,
   });
+  // Guardar la sesión desde el primer evento, incluso durante el emparejamiento.
+  Naufra.ev.on("creds.update", saveCreds);
+
   // 🔄 Monitorear la conexión desde el inicio para registrar cierres reales.
   Naufra.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect } = update;
@@ -229,7 +237,7 @@ async function startProo() {
       const mensaje = lastDisconnect?.error?.message || "Sin mensaje";
       console.log(chalk.magenta("🩺 Motivo del corte -> código:"), reason, chalk.magenta("| mensaje:"), mensaje);
 
-      if (!Naufra.authState.creds.registered) {
+      if (!state.creds.registered) {
         console.log(chalk.yellow("⚠️ WhatsApp cerró la conexión antes de completar el emparejamiento."));
         avisarPanel({ tipo: 'error', mensaje: `Conexión cerrada antes del emparejamiento (código: ${reason ?? "N/D"}): ${mensaje}` });
         return;
@@ -239,11 +247,20 @@ async function startProo() {
         console.log(chalk.red("❌ Sesión cerrada. Borra la carpeta 'session' y vuelve a emparejar."));
         if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
       } else {
-        console.log(chalk.yellow("⚠️ Conexión cerrada, reconectando..."));
+        console.log(chalk.yellow("⚠️ Conexión cerrada; se programará una reconexión con espera."));
         avisarPanel({ tipo: 'reconectando', codigo: reason });
-        startProo();
+        if (!reconexionTimer) {
+          const espera = Math.min(30000, 3000 * Math.pow(2, Math.min(intentosReconexion, 3)));
+          intentosReconexion++;
+          console.log(chalk.yellow("⌛ Próximo intento en " + Math.round(espera / 1000) + " segundos."));
+          reconexionTimer = setTimeout(() => {
+            reconexionTimer = null;
+            startProo().catch(e => console.log(chalk.red("❌ Error al reconectar:"), e.message));
+          }, espera);
+        }
       }
     } else if (connection === "open") {
+      intentosReconexion = 0;
       console.log(chalk.greenBright("✅ Conectado exitosamente"));
       avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' });
       exec("rm -rf tmp && mkdir tmp");
@@ -251,7 +268,7 @@ async function startProo() {
   });
 
   // El listener de connection.update ya está activo antes de solicitar el código.
-  if (!Naufra.authState.creds.registered) {
+  if (!state.creds.registered) {
     let number
     if (process.env.NAUFRA_NUMERO) {
       // Sub-bot: el número viene del panel web
@@ -296,7 +313,6 @@ async function startProo() {
 
   // Guardar credenciales cuando se actualicen
   global.__naufraSock = Naufra   // para los avisos del panel
-  Naufra.ev.on("creds.update", saveCreds);
 
 
 
@@ -322,7 +338,6 @@ Naufra.ev.on("groups.update", (updates) => {
   for (const u of updates || []) if (u?.id) groupCache.delete(u.id)
 })
 
-Naufra.ev.on('creds.update', saveCreds)
 Naufra.ev.on("messages.upsert",  () => { })
 
 // ══════════════════════════════════════════════════════════
