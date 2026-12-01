@@ -206,18 +206,16 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
-  const inicio = Date.now()
-  const [audio, s] = await Promise.all([
-    aOpus(audioBuffer),
-    prepare({ sticker: webp }, { upload: sock.waUploadToServer })
-  ])
-  const { ogg, seg } = audio
+  const { ogg, seg } = await aOpus(audioBuffer)
   webp = agregarExifSonido(webp, ogg)
 
   try {
     parchearEncode(proto)
     const opts = { upload: sock.waUploadToServer }
-    const [a] = await Promise.all([
+    // WhatsApp necesita ambos medios preparados; subirlos en paralelo evita
+    // esperar dos viajes de red consecutivos en el hosting.
+    const [s, a] = await Promise.all([
+      prepare({ sticker: webp }, opts),
       prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
     ])
     const stickerMessage = s.stickerMessage
