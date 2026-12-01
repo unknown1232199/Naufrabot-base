@@ -610,6 +610,7 @@ else if (isSticker) typeMessage = "Sticker"
 else if (isContact) typeMessage = "Contact"
 else if (isLocation) typeMessage = "Location"
 else if (isProduct) typeMessage = "Product"
+const content = JSON.stringify(info.message || {})
 const isQuotedMsg = type === "extendedTextMessage" && content.includes("textMessage")
 const isQuotedImage = type === "extendedTextMessage" && content.includes("imageMessage")
 const isQuotedVideo = type === "extendedTextMessage" && content.includes("videoMessage")
