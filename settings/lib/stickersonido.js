@@ -18,7 +18,7 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { execFile } = require('child_process')
-const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg'
+const ffmpegPath = process.env.FFMPEG_PATH || require('ffmpeg-static') || 'ffmpeg'
 
 const ESPERA_MS = 2 * 60 * 1000
 const MAX_SEG = 10
