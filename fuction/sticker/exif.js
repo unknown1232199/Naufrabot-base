@@ -20,7 +20,7 @@ async function imageToWebp (media) {
                     "-vcodec", "libwebp",
                     "-vf", "scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1:color=white@0.0",
                     "-frames:v", "1", "-lossless", "0", "-q:v", "75",
-                    " -compression_level", "0", "-threads", "1"
+                    "-compression_level", "0", "-threads", "1"
                 ])
                 .toFormat("webp")
                 .save(tmpFileOut)
@@ -47,7 +47,7 @@ async function videoToWebp (media) {
                     "-vf", "fps=12,scale=320:320:force_original_aspect_ratio=increase,crop=320:320",
                     "-loop", "0", "-t", "10", "-an", "-vsync", "0",
                     "-preset", "default", "-lossless", "0", "-q:v", "60",
-                    "-compression_level", "3", "-threads", "1"
+                    "-compression_level", "0", "-threads", "1"
                 ])
                 .toFormat("webp")
                 .save(tmpFileOut)
