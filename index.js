@@ -4052,7 +4052,10 @@ console.log('Error : %s', color(e, 'red'))
     
 }
 ///////////MODIFIC INDEX 
-startProo()
+startProo().catch(e => {
+  console.log(chalk.red('❌ No se pudo iniciar el bot:'), e.message)
+  programarReconexion(e.message)
+})
 fs.watchFile('./index.js', (curr, prev) => {
 if (curr.mtime.getTime() !== prev.mtime.getTime()) {
 console.log(color('  [❗] El archivo Index fue modificada',"blue"));
