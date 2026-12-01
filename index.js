@@ -203,6 +203,37 @@ async function startProo() {
     msgRetryCounterCache,
     syncFullHistory: false,
   });
+  // 🔄 Monitorear la conexión desde el inicio para no perder el motivo
+  // si WhatsApp cierra el WebSocket durante el emparejamiento.
+  Naufra.ev.on("connection.update", async (update) => {
+    const { connection, lastDisconnect } = update;
+
+    if (connection === "close") {
+      const reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
+      const mensaje = lastDisconnect?.error?.message || "Sin mensaje";
+      console.log(chalk.magenta("🩺 Motivo del corte -> código:"), reason, chalk.magenta("| mensaje:"), mensaje);
+
+      if (!Naufra.authState.creds.registered) {
+        console.log(chalk.yellow("⚠️ WhatsApp cerró la conexión antes de completar el emparejamiento."));
+        avisarPanel({ tipo: 'error', mensaje: `Conexión cerrada antes del emparejamiento (código: ${reason ?? "N/D"}): ${mensaje}` });
+        return;
+      }
+
+      if (reason === DisconnectReason.loggedOut) {
+        console.log(chalk.red("❌ Sesión cerrada. Borra la carpeta 'session' y vuelve a emparejar."));
+        if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
+      } else {
+        console.log(chalk.yellow("⚠️ Conexión cerrada, reconectando..."));
+        avisarPanel({ tipo: 'reconectando', codigo: reason });
+        startProo();
+      }
+    } else if (connection === "open") {
+      console.log(chalk.greenBright("✅ Conectado exitosamente"));
+      avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' });
+      exec("rm -rf tmp && mkdir tmp");
+    }
+  });
+
   // El listener de connection.update ya está activo antes de solicitar el código.
   if (!Naufra.authState.creds.registered) {
     let number
@@ -241,36 +272,7 @@ async function startProo() {
     }
   }
 
-  // 🔄 Monitorear la conexión desde el inicio para no perder el motivo
-  // si WhatsApp cierra el WebSocket durante el emparejamiento.
-  Naufra.ev.on("connection.update", async (update) => {
-    const { connection, lastDisconnect } = update;
 
-    if (connection === "close") {
-      const reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
-      const mensaje = lastDisconnect?.error?.message || "Sin mensaje";
-      console.log(chalk.magenta("🩺 Motivo del corte -> código:"), reason, chalk.magenta("| mensaje:"), mensaje);
-
-      if (!Naufra.authState.creds.registered) {
-        console.log(chalk.yellow("⚠️ WhatsApp cerró la conexión antes de completar el emparejamiento."));
-        avisarPanel({ tipo: 'error', mensaje: `Conexión cerrada antes del emparejamiento (código: ${reason ?? "N/D"}): ${mensaje}` });
-        return;
-      }
-
-      if (reason === DisconnectReason.loggedOut) {
-        console.log(chalk.red("❌ Sesión cerrada. Borra la carpeta 'session' y vuelve a emparejar."));
-        if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
-      } else {
-        console.log(chalk.yellow("⚠️ Conexión cerrada, reconectando..."));
-        avisarPanel({ tipo: 'reconectando', codigo: reason });
-        startProo();
-      }
-    } else if (connection === "open") {
-      console.log(chalk.greenBright("✅ Conectado exitosamente"));
-      avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' });
-      exec("rm -rf tmp && mkdir tmp");
-    }
-  });
 
   // Guardar credenciales cuando se actualicen
   global.__naufraSock = Naufra   // para los avisos del panel
