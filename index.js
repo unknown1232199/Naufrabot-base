@@ -179,6 +179,31 @@ const cacheSet = (jid, data) => groupCache.set(jid, { data, t: Date.now() })
 // ══════════════════════════════════════════════════════════
 let reconexionTimer = null;
 let intentosReconexion = 0;
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+let numeroVinculacion = process.env.NAUFRA_NUMERO || null;
+const VERSION_CACHE_TTL = 30 * 60 * 1000;
+const MAX_REINTENTOS_CONEXION = 5;
+
+// Reintentos espaciados: evita ciclos rápidos y consumo innecesario de CPU.
+function programarReconexion(motivo = 'conexión cerrada') {
+  if (reconexionTimer) return;
+  if (intentosReconexion >= MAX_REINTENTOS_CONEXION) {
+    console.log(chalk.red('🛑 Se alcanzó el límite de reintentos. El bot queda en espera; reinícialo manualmente cuando WhatsApp esté disponible.'));
+    avisarPanel({ tipo: 'error', mensaje: 'Reintentos agotados: ' + motivo });
+    return;
+  }
+  const espera = Math.min(60000, 10000 * Math.pow(2, intentosReconexion));
+  intentosReconexion++;
+  console.log(chalk.yellow('⌛ Reintento ' + intentosReconexion + '/' + MAX_REINTENTOS_CONEXION + ' en ' + Math.round(espera / 1000) + ' segundos.'));
+  reconexionTimer = setTimeout(() => {
+    reconexionTimer = null;
+    startProo().catch(e => {
+      console.log(chalk.red('❌ Error al reconectar:'), e.message);
+      programarReconexion(e.message);
+    });
+  }, espera);
+}
 
 async function startProo() {
   console.log(banner.string);
@@ -193,26 +218,40 @@ async function startProo() {
   // isLatest compara contra la versión incluida en Baileys y puede ser false
   // aunque la versión viva de WhatsApp sea justamente la que necesitamos.
   let version
-  let origenVersion = 'WhatsApp Web'
+  let origenVersion = 'caché'
   let versionWA = null
-  try {
-    versionWA = typeof fetchLatestWaWebVersion === 'function' ? await fetchLatestWaWebVersion() : null
-  } catch (e) {
-    console.log(chalk.yellow('⚠️ WhatsApp Web directo no está disponible en esta versión de Baileys; se usará la versión compatible incluida.'), e.message)
-  }
-  if (Array.isArray(versionWA?.version) && versionWA.version.length === 3) {
-    version = versionWA.version
+  const cacheVigente = cachedWaVersion && (Date.now() - cachedWaVersionAt < VERSION_CACHE_TTL)
+  if (cacheVigente) {
+    version = cachedWaVersion
   } else {
-    const versionBaileys = await fetchLatestBaileysVersion()
-    if (!Array.isArray(versionBaileys?.version) || versionBaileys.version.length !== 3) {
-      throw new Error('No se pudo obtener una versión válida de WhatsApp Web ni de Baileys.')
+    try {
+      versionWA = typeof fetchLatestWaWebVersion === 'function' ? await fetchLatestWaWebVersion() : null
+    } catch (e) {
+      console.log(chalk.yellow('⚠️ No se pudo consultar la versión de WhatsApp Web; se usará la versión compatible de Baileys.'), e.message)
     }
-    version = versionBaileys.version
-    origenVersion = 'respaldo Baileys'
-    console.log(chalk.yellow('⚠️ Se usará la versión incluida/recomendada por Baileys:'), versionWA?.error?.message || 'WhatsApp Web no devolvió una versión válida')
+    if (Array.isArray(versionWA?.version) && versionWA.version.length === 3) {
+      version = versionWA.version
+      origenVersion = 'WhatsApp Web'
+    } else {
+      const versionBaileys = await fetchLatestBaileysVersion()
+      if (!Array.isArray(versionBaileys?.version) || versionBaileys.version.length !== 3) {
+        if (cachedWaVersion) {
+          version = cachedWaVersion
+          origenVersion = 'caché de respaldo'
+        } else {
+          throw new Error('No se pudo obtener una versión válida de WhatsApp Web ni de Baileys.')
+        }
+      } else {
+        version = versionBaileys.version
+        origenVersion = 'respaldo Baileys'
+        console.log(chalk.yellow('⚠️ Se usará la versión recomendada por Baileys.'), versionWA?.error?.message || 'WhatsApp Web no devolvió una versión válida')
+      }
+    }
+    cachedWaVersion = [...version]
+    cachedWaVersionAt = Date.now()
   }
   console.log(chalk.cyan('🌐 Versión WA Web (' + origenVersion + '):'), version.join('.'))
-  const msgRetryCounterCache = new NodeCache();
+  const msgRetryCounterCache = new NodeCache({ stdTTL: 300, checkperiod: 600, useClones: false });
 
   // Crear socket
   const Naufra = makeWASocket({
@@ -244,7 +283,8 @@ async function startProo() {
 
       if (!state.creds.registered) {
         console.log(chalk.yellow("⚠️ WhatsApp cerró la conexión antes de completar el emparejamiento."));
-        avisarPanel({ tipo: 'error', mensaje: `Conexión cerrada antes del emparejamiento (código: ${reason ?? "N/D"}): ${mensaje}` });
+        avisarPanel({ tipo: 'reconectando', codigo: reason, mensaje });
+        programarReconexion(`emparejamiento: ${reason ?? 'N/D'} - ${mensaje}`);
         return;
       }
 
@@ -260,15 +300,7 @@ async function startProo() {
       } else {
         console.log(chalk.yellow("⚠️ Conexión cerrada; se programará una reconexión con espera."));
         avisarPanel({ tipo: 'reconectando', codigo: reason });
-        if (!reconexionTimer) {
-          const espera = Math.min(60000, 10000 * Math.pow(2, Math.min(intentosReconexion, 3)));
-          intentosReconexion++;
-          console.log(chalk.yellow("⌛ Próximo intento en " + Math.round(espera / 1000) + " segundos."));
-          reconexionTimer = setTimeout(() => {
-            reconexionTimer = null;
-            startProo().catch(e => console.log(chalk.red("❌ Error al reconectar:"), e.message));
-          }, espera);
-        }
+        programarReconexion(`código ${reason ?? 'N/D'}: ${mensaje}`);
       }
     } else if (connection === "open") {
       intentosReconexion = 0;
@@ -281,32 +313,46 @@ async function startProo() {
 
   // El listener de connection.update ya está activo antes de solicitar el código.
   if (!state.creds.registered) {
-    let number
-    if (process.env.NAUFRA_NUMERO) {
-      // Sub-bot: el número viene del panel web
-      number = String(process.env.NAUFRA_NUMERO)
-      await new Promise((r) => setTimeout(r, 2500)) // dejamos que el socket arranque
-    } else {
+    if (!numeroVinculacion) {
       const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
       const question = (text) => new Promise((resolve) => rl.question(text, resolve))
-      number = await question(
-        chalk.cyan("📱 Escribe tu número de WhatsApp con código de país (solo números): ")
-      );
-      rl.close();
+      numeroVinculacion = await question(chalk.cyan("📱 Escribe tu número de WhatsApp con código de país (solo números): "))
+      rl.close()
     }
-    number = number.replace(/[^0-9]/g, "");
+    const number = String(numeroVinculacion).replace(/[^0-9]/g, "");
+    numeroVinculacion = number
 
     if (!number) {
       console.log(chalk.red("❌ Número inválido."));
       process.exit(1);
     }
 
-    // Baileys rc14 puede emitir "connecting" antes de que el WebSocket acepte envíos.
-    // Esperamos 10 segundos completos y verificamos que el socket no se haya cerrado.
-    console.log(chalk.yellow("⌛ Preparando WebSocket de WhatsApp (10 segundos)..."));
-    await new Promise((resolve) => setTimeout(resolve, 10000));
-    if (Naufra.ws?.readyState !== undefined && Naufra.ws.readyState !== 1) {
-      throw new Error("El WebSocket todavía no está abierto (readyState: " + Naufra.ws.readyState + ")");
+    // Espera pasiva: no hay sondeos ni bucles que consuman CPU.
+    console.log(chalk.yellow("⌛ Esperando que WhatsApp abra el WebSocket (máximo 15 segundos)..."));
+    const conectado = await new Promise(resolve => {
+      let terminado = false
+      const finalizar = valor => {
+        if (terminado) return
+        terminado = true
+        clearTimeout(limite)
+        resolve(valor)
+      }
+      const limite = setTimeout(() => finalizar(false), 15000)
+      if (Naufra.ws?.readyState === 1) finalizar(true)
+      else Naufra.ev.on('connection.update', function esperarApertura(update) {
+        if (update.connection === 'open' || Naufra.ws?.readyState === 1) {
+          Naufra.ev.off('connection.update', esperarApertura)
+          finalizar(true)
+        } else if (update.connection === 'close') {
+          Naufra.ev.off('connection.update', esperarApertura)
+          finalizar(false)
+        }
+      })
+    })
+    if (!conectado || Naufra.ws?.readyState !== 1) {
+      console.log(chalk.yellow("⚠️ WhatsApp no abrió el WebSocket. Se reintentará con espera."));
+      programarReconexion("timeout esperando WebSocket para vinculación")
+      return;
     }
 
     console.log(chalk.yellow("⌛ Solicitando código de vinculación..."));
@@ -315,8 +361,9 @@ async function startProo() {
       console.log(chalk.bgGreen.black("✅ CÓDIGO DE VINCULACIÓN:"), chalk.white(code));
       avisarPanel({ tipo: 'codigo', codigo: code })
     } catch (err) {
-      console.error(chalk.red("❌ No se pudo generar el código. El proceso se detendrá sin reiniciarse en bucle:"), err.message);
+      console.error(chalk.red("❌ No se pudo generar el código; se reintentará con espera:"), err.message);
       avisarPanel({ tipo: 'error', mensaje: err.message })
+      programarReconexion(err.message)
       return;
     }
   }
