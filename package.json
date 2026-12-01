@@ -36,5 +36,9 @@
     "request": "^2.88.2"
   },
   "author": "Naufra",
-  "license": "ISC"
+  "license": "ISC",
+  "allowScripts": {
+    "@whiskeysockets/baileys@7.0.0-rc14": true,
+    "protobufjs@7.6.5": true
+  }
 }
