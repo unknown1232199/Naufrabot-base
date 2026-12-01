@@ -182,7 +182,7 @@ let intentosReconexion = 0;
 
 async function startProo() {
   console.log(banner.string);
-  console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-B"));
+  console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-C"));
   console.log(chalk.cyan("📡 Conexión: " + _conexion.texto() + " · Baileys " + (_conexion.info.version || "?")));
 
   // La sesión queda en una ruta absoluta y persistente dentro del proyecto.
@@ -261,7 +261,8 @@ async function startProo() {
       }
     } else if (connection === "open") {
       intentosReconexion = 0;
-      console.log(chalk.greenBright("✅ Conectado exitosamente"));
+      await saveCreds().catch(e => console.log(chalk.red("❌ No se pudieron guardar las credenciales:"), e.message));
+      console.log(chalk.greenBright("✅ Conectado exitosamente · sesión guardada"));
       avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' });
       exec("rm -rf tmp && mkdir tmp");
     }
