@@ -412,7 +412,7 @@ const groupMembers = groupMetadata?.participants || [];
 const nome = info.pushName ? info.pushName : ''
 const groupAdmins = groupMembers.filter(p => p.admin);
 const Sadm = isGroup ? getGroupAdmins(groupAdmins) :''
-const isCmd = body.startsWith(prefixo)
+const isCmd = typeof body === 'string' && body.startsWith(prefixo)
 const messagesC = pes.slice(0).trim().split(/ +/).shift().toLowerCase()
 const args = isCmd
   ? body.slice(prefixo.length).trim().split(/ +/).slice(1)
