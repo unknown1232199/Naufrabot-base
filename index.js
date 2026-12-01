@@ -34,7 +34,7 @@ const VU = require('./settings/lib/vistaunica.js')
 const vistaUnicaPath = './settings/Grupo/Json/vistaunica.json'
 const gruposVistaUnica = () => { try { return JSON.parse(fs.readFileSync(vistaUnicaPath)) } catch { return [] } }
 const { default: makeWASocket,
-  DisconnectReason, JulsBotIncConnect, getAggregateVotesInPollMessage, delay, makeCacheableSignalKeyStore, useMultiFileAuthState,
+  DisconnectReason, getAggregateVotesInPollMessage, delay, makeCacheableSignalKeyStore, useMultiFileAuthState,
  fetchLatestBaileysVersion, fetchLatestWaWebVersion, 
  generateForwardMessageContent,
  prepareWAMessageMedia, 
@@ -196,9 +196,9 @@ async function startProo() {
   let origenVersion = 'WhatsApp Web'
   let versionWA = null
   try {
-    versionWA = await fetchLatestWaWebVersion()
+    versionWA = typeof fetchLatestWaWebVersion === 'function' ? await fetchLatestWaWebVersion() : null
   } catch (e) {
-    console.log(chalk.yellow('⚠️ No se pudo consultar WhatsApp Web:'), e.message)
+    console.log(chalk.yellow('⚠️ WhatsApp Web directo no está disponible en esta versión de Baileys; se usará la versión compatible incluida.'), e.message)
   }
   if (Array.isArray(versionWA?.version) && versionWA.version.length === 3) {
     version = versionWA.version
