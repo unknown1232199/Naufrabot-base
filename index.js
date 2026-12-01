@@ -203,6 +203,7 @@ async function startProo() {
     msgRetryCounterCache,
     syncFullHistory: false,
   });
+  // El listener de connection.update ya está activo antes de solicitar el código.
   if (!Naufra.authState.creds.registered) {
     let number
     if (process.env.NAUFRA_NUMERO) {
@@ -240,25 +241,33 @@ async function startProo() {
     }
   }
 
-  // 🔄 Monitorear el estado de conexión
+  // 🔄 Monitorear la conexión desde el inicio para no perder el motivo
+  // si WhatsApp cierra el WebSocket durante el emparejamiento.
   Naufra.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect } = update;
 
     if (connection === "close") {
       const reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
-      console.log(chalk.magenta("🩺 Motivo del corte -> código:"), reason, chalk.magenta("| mensaje:"), lastDisconnect?.error?.message)
+      const mensaje = lastDisconnect?.error?.message || "Sin mensaje";
+      console.log(chalk.magenta("🩺 Motivo del corte -> código:"), reason, chalk.magenta("| mensaje:"), mensaje);
+
+      if (!Naufra.authState.creds.registered) {
+        console.log(chalk.yellow("⚠️ WhatsApp cerró la conexión antes de completar el emparejamiento."));
+        avisarPanel({ tipo: 'error', mensaje: `Conexión cerrada antes del emparejamiento (código: ${reason ?? "N/D"}): ${mensaje}` });
+        return;
+      }
+
       if (reason === DisconnectReason.loggedOut) {
         console.log(chalk.red("❌ Sesión cerrada. Borra la carpeta 'session' y vuelve a emparejar."));
-        // Sub-bot: el usuario quitó el dispositivo vinculado → avisamos al panel y salimos
         if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
       } else {
         console.log(chalk.yellow("⚠️ Conexión cerrada, reconectando..."));
-        avisarPanel({ tipo: 'reconectando', codigo: reason })
+        avisarPanel({ tipo: 'reconectando', codigo: reason });
         startProo();
       }
     } else if (connection === "open") {
       console.log(chalk.greenBright("✅ Conectado exitosamente"));
-      avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' })
+      avisarPanel({ tipo: 'conectado', id: Naufra.user?.id, nombre: Naufra.user?.name || '' });
       exec("rm -rf tmp && mkdir tmp");
     }
   });
