@@ -87,11 +87,13 @@ async function tieneSonido(buffer) {
   const archivo = path.join(os.tmpdir(), crypto.randomBytes(6).toString('hex') + '.mp4')
   fs.writeFileSync(archivo, buffer)
   try {
-    const pistas = await new Promise(ok => execFile('ffprobe', [
-      '-v', 'error', '-select_streams', 'a:0',
-      '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo
-    ], { timeout: 15000 }, (e, out) => ok(e ? '' : String(out).trim())))
-    return !!pistas
+    const pistas = await new Promise(ok => execFile('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? '' : String(out).trim())))
+    if (!pistas) return false
+    const max = await new Promise(ok => execFile('ffmpeg', ['-i', archivo, '-t', String(MAX_SEG), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 60000 }, (e, so, se) => {
+      const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(String(se || ''))
+      ok(m ? (m[1] === '-inf' ? -999 : Number(m[1])) : -999)
+    }))
+    return max > -50
   } catch (e) { return false } finally {
     try { fs.unlinkSync(archivo) } catch (e) {}
   }
@@ -99,21 +101,16 @@ async function tieneSonido(buffer) {
 
 async function aOpus(buffer) {
   const id = crypto.randomBytes(6).toString('hex')
-  const entrada = path.join(os.tmpdir(), id + '.in')
-  const salida = path.join(os.tmpdir(), id + '.ogg')
+  const entrada = path.join(os.tmpdir(), id + '.in'), salida = path.join(os.tmpdir(), id + '.ogg')
   fs.writeFileSync(entrada, buffer)
   try {
-    await ffmpeg([
-      '-y', '-i', entrada, '-vn', '-t', String(MAX_SEG),
-      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k',
-      '-threads', '1', salida
-    ])
+    // máx. 10 s, mono, Opus 48 kbps → muy por debajo del límite de 1 MB
+    await ffmpeg(['-y', '-i', entrada, '-vn', '-t', String(MAX_SEG), '-c:a', 'libopus', '-b:a', '48k', '-ac', '1', '-ar', '48000', '-application', 'voip', salida])
     const seg = Math.max(1, Math.min(MAX_SEG, await duracion(salida)))
     return { ogg: fs.readFileSync(salida), seg }
   } finally {
-    for (const archivo of [entrada, salida]) {
-      try { fs.unlinkSync(archivo) } catch (e) {}
-    }
+    try { fs.unlinkSync(entrada) } catch (e) {}
+    try { fs.unlinkSync(salida) } catch (e) {}
   }
 }
 
@@ -122,20 +119,13 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
-  const tAudio = Date.now()
   const { ogg, seg } = await aOpus(audioBuffer)
-  const msAudio = Date.now() - tAudio
 
   try {
     parchearEncode(proto)
     const opts = { upload: sock.waUploadToServer }
-    const tSubida = Date.now()
-    const [s, a] = await Promise.all([
-      prepare({ sticker: webp }, opts),
-      prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
-    ])
-    console.log('[stickersonido] opus:', msAudio + 'ms | subida:', (Date.now() - tSubida) + 'ms')
-
+    const s = await prepare({ sticker: webp }, opts)
+    const a = await prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
     const stickerMessage = s.stickerMessage
     const audioMessage = a.audioMessage
     stickerMessage.isAnimated = !!animado
@@ -148,12 +138,11 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
     const bytes = armarBytes(proto, stickerMessage, audioMessage)
     const genId = pick(b, 'generateMessageIDV2') || pick(b, 'generateMessageID')
     const messageId = genId.length ? genId(sock.user && sock.user.id) : genId()
-    const tEnvio = Date.now()
     await sock.relayMessage(jid, { __crudo: bytes, audioStickerMessage: {} }, { messageId })
-    console.log('[stickersonido] envío nativo original:', (Date.now() - tEnvio) + 'ms')
     return { ok: true }
   } catch (e) {
     console.log('[stickersonido] envío como sticker con sonido falló, mando por separado:', e.message)
+    // Respaldo: sticker + nota de voz
     await sock.sendMessage(jid, { sticker: webp }, { quoted })
     await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted })
     return { ok: false, error: e.message }
@@ -191,42 +180,27 @@ async function iniciar(ctx) {
 Y listo: un sticker que suena al tocarlo 🎶`)
   if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 10) return void reply('🎞️ El video debe durar máximo 10 segundos.')
 
-  let webp, animado = false, buf, audioEnVideo = false
-  const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
+  let webp, animado = false, buf
   try {
-    const tDescarga = Date.now()
     buf = await bufferDe(naufra, sel.media, sel.tipo, sel.cit, from)
-    const msDescarga = Date.now() - tDescarga
     if (sel.tipo === 'sticker') {
       webp = buf
       animado = !!sel.media.isAnimated
-    } else if (sel.tipo === 'video') {
-      const { writeExifVid } = require('../../fuction/sticker/exif.js')
-      const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const [ruta, tieneAudio] = await Promise.all([
-        writeExifVid(buf, meta),
-        esGif ? Promise.resolve(false) : tieneSonido(buf)
-      ])
-      audioEnVideo = tieneAudio
-      webp = fs.readFileSync(ruta)
-      try { fs.unlinkSync(ruta) } catch (e) {}
-      animado = true
-      console.log('[stickersonido] descarga:', msDescarga + 'ms | conversión WebP optimizada')
     } else {
-      const { writeExifImg } = require('../../fuction/sticker/exif.js')
+      const { writeExifImg, writeExifVid } = require('../../fuction/sticker/exif.js')
       const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const ruta = await writeExifImg(buf, meta)
+      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta)
       webp = fs.readFileSync(ruta)
       try { fs.unlinkSync(ruta) } catch (e) {}
-      animado = false
-      console.log('[stickersonido] descarga:', msDescarga + 'ms | conversión imagen')
+      animado = sel.tipo === 'video'
     }
   } catch (e) {
     console.log('[stickersonido] imagen:', e.message)
     return void reply('❌ No pude preparar la imagen. Si es antigua, reenvíala e inténtalo de nuevo.')
   }
   // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio
-  if (sel.tipo === 'video' && !esGif && audioEnVideo) {
+  const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
+  if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
     try {
       const r = await enviar(naufra, from, webp, animado, buf, info)
       if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
