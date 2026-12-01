@@ -772,21 +772,13 @@ if (isGroup && isAntiLink && !isBot && !isGroupAdmins && !isOwner) { // !isBot: 
 }
 }
 
-// 🎮 ZONA DE JUEGOS: jugadas escritas sin prefijo ("acepto", "BANG", "yo", "pasar", números del tablero…)
-if (!isCmd && botActivo && !(isModoAdmin && !isGroupAdmins && !isOwner)) {
-  if (await Temas.escuchar({
-    Naufra, info, from, sender, pushname, prefixo,
-    // Texto del mensaje aunque venga en otro formato (mensajes temporales, etc.)
-    budy: budy || body || info.message?.conversation || info.message?.extendedTextMessage?.text ||
-      info.message?.ephemeralMessage?.message?.conversation || info.message?.ephemeralMessage?.message?.extendedTextMessage?.text || '',
-    isGroup, isGroupAdmins, isOwner, groupMembers, misIds: _idsDelQueEscribe,
-    addXp, addkoin, delkoin, MoneyOfSender, respuesta
-  })) return
-}
-
+// El bot solo responde a comandos; no ejecuta juegos ni acciones sin prefijo.
 if (!isCmd) return;
 
 // INICIO DE COMANDOS
+// 🔊 Esta instalación está dedicada exclusivamente a stickers con sonido.
+if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'menu', 'help'].includes(comando)) return;
+
 //solo funciona si está activado el bot
 // Si el grupo está en modo admin y el usuario no es admin ni owner, se bloquea su acceso
 if (isModoAdmin && !isGroupAdmins && !isOwner) return;
@@ -814,14 +806,6 @@ El dueño del bot todavía no colocó su *API Key*.
 🌐 Consigue tu clave aquí: https://api.naufrabot.com
 📚 Escribe *${prefixo}comprarapi* para ver los pasos.`)
 }
-
-// 🎮 JUEGOS TEMÁTICOS (Remielle / ZZZ y Dandy's World)
-// Si el comando es de estos juegos, se atiende en Games/Js/temas.js y aquí termina.
-if (await Temas.manejar({
-  Naufra, info, from, sender, pushname, comando, args, q, prefixo,
-  isGroup, isReg, isGroupAdmins, isOwner, enviar, respuesta,
-  addXp, addkoin, delkoin, MoneyOfSender, groupMembers, misIds: _idsDelQueEscribe, budy
-})) return
 
 switch(comando) {
 
@@ -890,22 +874,14 @@ break;
   
   
   case 'menu':
-
-// ══════════════════════════════════════════════════════════
-// 📦 COMANDOS: MENU PRINCIPAL
-// ══════════════════════════════════════════════════════════
 case 'help': {
-    if (!isGroup) return;
-    if (!isReg) return enviar(respuesta.registro);
+  await enviar(`🔊 *STICKERS CON SONIDO*
 
-    const Mnu = Menu(timeFt, Bot, prefixo, sender, groupName, groupMembers);
+1. Responde a una foto, video, GIF o sticker con *${prefixo}stickersonido*.
+2. Si el video tiene sonido, se usa ese mismo audio.
+3. Si es una imagen, GIF o sticker, envía después un audio o nota de voz de hasta 10 segundos.
 
-    // Enviar imagen del menú completa
-    await Naufra.sendMessage(from, {
-        image: { url: JpgBot },
-        caption: Mnu,
-        mentions: [sender]
-    }, { quoted: info });
+El bot enviará un sticker que reproduce el sonido al tocarlo. 🎶`);
 }
 break;
 
@@ -1868,12 +1844,12 @@ case 'stickeraudio':
 case 'saudio':
 case 'ssonido':
 case 'stickersound': {
-  if (!isReg) return enviar(respuesta.registro)
-  if (coins < 1) return enviar(respuesta.coins)
   try {
-    const hecho = await require('./settings/lib/stickersonido.js').iniciar({ naufra: Naufra, info, from, reply: enviar, prefix: prefixo, pushname, botName: Bot })
-    if (hecho) { await addXp(sender, 1); await delkoin(sender, 1) }
-  } catch (e) { console.log('[stickersonido]', e); enviar('❌ No pude crear el sticker con sonido.') }
+    await require('./settings/lib/stickersonido.js').iniciar({ naufra: Naufra, info, from, reply: enviar, prefix: prefixo, pushname, botName: Bot })
+  } catch (e) {
+    console.log('[stickersonido]', e)
+    enviar('❌ No pude crear el sticker con sonido.')
+  }
 }
 break
 
