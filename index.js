@@ -397,7 +397,6 @@ Naufra.ev.on('messages.upsert', async m => {
  const _comandoEntrada = body.slice(prefixo.length).trim().split(/\s+/, 1)[0].toLowerCase()
  if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound'].includes(_comandoEntrada)) return
 
- const pes = body
 
 const budy = (type === 'conversation') ? info.message.conversation : (type === 'extendedTextMessage') ? info.message.extendedTextMessage.text : ''
 
