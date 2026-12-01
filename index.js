@@ -182,20 +182,25 @@ let intentosReconexion = 0;
 
 async function startProo() {
   console.log(banner.string);
-  console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-C"));
+  console.log(chalk.cyanBright("🔥 NaufraBot Base V6 · BUILD 2026-12-01-D"));
   console.log(chalk.cyan("📡 Conexión: " + _conexion.texto() + " · Baileys " + (_conexion.info.version || "?")));
 
   // La sesión queda en una ruta absoluta y persistente dentro del proyecto.
   const sessionDir = require("path").resolve(__dirname, "session");
   fs.mkdirSync(sessionDir, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
-  // WhatsApp puede rechazar con 405 la versión fija publicada por Baileys.
-  // Primero consultamos la revisión viva de web.whatsapp.com; si falla, usamos
-  // la versión de respaldo de Baileys y dejamos el origen visible en el registro.
+  // Priorizar siempre la versión anunciada por WhatsApp Web.
+  // isLatest compara contra la versión incluida en Baileys y puede ser false
+  // aunque la versión viva de WhatsApp sea justamente la que necesitamos.
   let version
   let origenVersion = 'WhatsApp Web'
-  const versionWA = await fetchLatestWaWebVersion()
-  if (versionWA?.isLatest && Array.isArray(versionWA.version) && versionWA.version.length === 3) {
+  let versionWA = null
+  try {
+    versionWA = await fetchLatestWaWebVersion()
+  } catch (e) {
+    console.log(chalk.yellow('⚠️ No se pudo consultar WhatsApp Web:'), e.message)
+  }
+  if (Array.isArray(versionWA?.version) && versionWA.version.length === 3) {
     version = versionWA.version
   } else {
     const versionBaileys = await fetchLatestBaileysVersion()
@@ -204,7 +209,7 @@ async function startProo() {
     }
     version = versionBaileys.version
     origenVersion = 'respaldo Baileys'
-    console.log(chalk.yellow('⚠️ No se pudo consultar la versión viva de WhatsApp Web:'), versionWA?.error?.message || 'respuesta no válida')
+    console.log(chalk.yellow('⚠️ Se usará la versión incluida/recomendada por Baileys:'), versionWA?.error?.message || 'WhatsApp Web no devolvió una versión válida')
   }
   console.log(chalk.cyan('🌐 Versión WA Web (' + origenVersion + '):'), version.join('.'))
   const msgRetryCounterCache = new NodeCache();
@@ -244,13 +249,19 @@ async function startProo() {
       }
 
       if (reason === DisconnectReason.loggedOut) {
-        console.log(chalk.red("❌ Sesión cerrada. Borra la carpeta 'session' y vuelve a emparejar."));
+        console.log(chalk.red("❌ Sesión cerrada. Solo un cierre loggedOut requiere volver a vincular."));
         if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
+      } else if (reason === 405) {
+        // Un 405 repetido no se arregla creando sockets nuevos: WhatsApp está
+        // rechazando el handshake. Pausar evita el bucle y conserva la sesión.
+        if (reconexionTimer) { clearTimeout(reconexionTimer); reconexionTimer = null; }
+        console.log(chalk.red("🛑 WhatsApp rechazó el handshake (405). Reconexión automática pausada; la sesión se conserva."));
+        avisarPanel({ tipo: 'error', codigo: 405, mensaje: 'WhatsApp rechazó la conexión (405). Revisar versión WA Web antes de reintentar.' });
       } else {
         console.log(chalk.yellow("⚠️ Conexión cerrada; se programará una reconexión con espera."));
         avisarPanel({ tipo: 'reconectando', codigo: reason });
         if (!reconexionTimer) {
-          const espera = Math.min(30000, 3000 * Math.pow(2, Math.min(intentosReconexion, 3)));
+          const espera = Math.min(60000, 10000 * Math.pow(2, Math.min(intentosReconexion, 3)));
           intentosReconexion++;
           console.log(chalk.yellow("⌛ Próximo intento en " + Math.round(espera / 1000) + " segundos."));
           reconexionTimer = setTimeout(() => {
