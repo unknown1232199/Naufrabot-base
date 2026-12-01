@@ -80,7 +80,7 @@ function parchearEncode(proto) {
       const base = Buffer.from(orig(resto).finish())
       const partes = []
       if (dsm.destinationJid) partes.push(campo(1, Buffer.from(String(dsm.destinationJid))))
-      partes.push(campo(2, Buffer.from(proto.Message.encode(dsm.message).finish()))
+      partes.push(campo(2, Buffer.from(proto.Message.encode(dsm.message).finish())))
       if (dsm.phash) partes.push(campo(3, Buffer.from(String(dsm.phash))))
       return comoWriter(Buffer.concat([base, campo(31, Buffer.concat(partes))]))
     }
