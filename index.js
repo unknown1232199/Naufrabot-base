@@ -827,18 +827,7 @@ switch(comando) {
 
 
 
-// ══════════════════════════════════════════════════════════
-// 📦 COMANDOS: COMANDOS DE PRUEBA (bien para copiar y pegar cuando quieras crear uno nuevo)
-// ══════════════════════════════════════════════════════════
-case 'prueba':
-enviar(`Este es un comando de prueba 🌟🌟
 
-......`);
-break
-
-case 'comando2':
-enviar(`🧩Este es un comando nuevo`);
-break
 //Comandos owner
 
 
@@ -3912,22 +3901,7 @@ default:
 
 // (el antilink se movió más arriba, antes de "if (!isCmd) return", para que revise TODOS los mensajes)
 
-   if (budy.startsWith('=>Duueño')) {
-    if (!isOwner) return enviar(respuesta.miowner)
-        function Return(sul) {
-             sat = JSON.stringify(sul, null, 2)
-                  bang = util.format(sat)
-                       if (sat == undefined) {
-                            bang = util.format(sul)
-                            }
-                            enviar(bang)
-                    }
-                    try {
-                        enviar(util.format(eval(`(async () => { return ${budy.slice(3)} })()`)))
-                    } catch (e) {
-                        enviar(String(e))
-                    }
-                }
+
                 
                 		      		      
               		      		      		      	
