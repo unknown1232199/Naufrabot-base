@@ -357,7 +357,16 @@ Naufra.ev.on("messages.upsert",  () => { })
 // ══════════════════════════════════════════════════════════
 Naufra.ev.on('messages.upsert', async m => {
  try {
- const info = m.messages[0]
+ const info = m?.messages?.[0]
+ // Baileys también puede emitir actualizaciones sin mensajes utilizables.
+ if (!info?.key) return
+ // Los mensajes efímeros envuelven el contenido y ocultaban el texto del comando.
+ // Se desempaqueta solo el contenedor efímero; las vistas únicas se dejan intactas.
+ let mensajeBase = info.message
+ for (let i = 0; i < 5 && mensajeBase?.ephemeralMessage?.message; i++) {
+   mensajeBase = mensajeBase.ephemeralMessage.message
+ }
+ if (mensajeBase && mensajeBase !== info.message) info.message = mensajeBase
  // 👁️ WhatsApp avisó de una vista única pero no mandó el contenido (bot en modo Web)
  if (!info.message) { if (info.key?.isViewOnce) VU.marcarNoEntregada(info); return }
  if (info.key && info.key.remoteJid == "status@broadcast") return
@@ -435,7 +444,7 @@ const esBantuanIndonesia = esIndonesia && /^\/bantuan(?:\s|$)/i.test(body);
 const isCmd = typeof body === 'string' && (body.startsWith(prefixo) || esBantuanIndonesia);
 const messagesC = pes.slice(0).trim().split(/ +/).shift().toLowerCase();
 const cuerpoComando = esBantuanIndonesia ? body.slice(1) : body.slice(prefixo.length);
-const partesComando = isCmd ? cuerpoComando.trim().split(/ +/) : [];
+const partesComando = isCmd ? cuerpoComando.trim().split(/\s+/).filter(Boolean) : [];
 const args = partesComando.slice(1);
 const q = args.join(' ');
 const text = args.join(' ');
