@@ -44,7 +44,7 @@ async function videoToWebp (media) {
                 .on("end", resolve)
                 .outputOptions([
                     "-vcodec", "libwebp",
-                    "-vf", "fps=12,scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1:color=white@0.0",
+                    "-vf", "fps=12,scale=320:320:force_original_aspect_ratio=increase,crop=320:320",
                     "-loop", "0", "-t", "10", "-an", "-vsync", "0",
                     "-preset", "default", "-lossless", "0", "-q:v", "60",
                     "-compression_level", "3", "-threads", "1"
