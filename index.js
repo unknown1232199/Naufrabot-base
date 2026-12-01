@@ -358,32 +358,48 @@ Naufra.ev.on("messages.upsert",  () => { })
 Naufra.ev.on('messages.upsert', async m => {
  try {
  const info = m?.messages?.[0]
- // Baileys también puede emitir actualizaciones sin mensajes utilizables.
- if (!info?.key) return
- // Los mensajes efímeros envuelven el contenido y ocultaban el texto del comando.
- // Se desempaqueta solo el contenedor efímero; las vistas únicas se dejan intactas.
+ if (!info?.key || !info.message) return
+ if (info.key.remoteJid === "status@broadcast") return
+
+ // Desempaquetar solo mensajes efímeros; no recorrer ni guardar otros mensajes.
  let mensajeBase = info.message
  for (let i = 0; i < 5 && mensajeBase?.ephemeralMessage?.message; i++) {
    mensajeBase = mensajeBase.ephemeralMessage.message
  }
  if (mensajeBase && mensajeBase !== info.message) info.message = mensajeBase
- // 👁️ WhatsApp avisó de una vista única pero no mandó el contenido (bot en modo Web)
- if (!info.message) { if (info.key?.isViewOnce) VU.marcarNoEntregada(info); return }
- if (info.key && info.key.remoteJid == "status@broadcast") return
- // 👁️ Si el grupo tiene activado /x9visuunica, la vista única se guarda apenas llega (24 h)
- try { if (VU.detectar(info.message) && gruposVistaUnica().includes(info.key.remoteJid)) VU.guardar(Naufra, info).catch(() => {}) } catch (e) {}
+
+ const from = info.key.remoteJid
  const altpdf = Object.keys(info.message)
- const type = altpdf[0] == "senderKeyDistributionMessage" ? altpdf[1] == "messageContextInfo" ? altpdf[2] : altpdf[1] : altpdf[0]
-const content = JSON.stringify(info.message)
-const from = info.key.remoteJid
-// 🔊 Sticker con sonido: si esta persona usó /stickersonido y ahora manda el audio, se arma el sticker
-try {
-  const _sson = require('./settings/lib/stickersonido.js')
-  if (_sson.hayPendiente(from, info.key.participant || from) && await _sson.alRecibir(Naufra, info, from)) return
-} catch (e) { console.log('[stickersonido]', e.message) }
- var body = (type === 'conversation') ? info.message.conversation : (type == 'imageMessage') ? info.message.imageMessage.caption : (type == 'videoMessage') ? info.message.videoMessage.caption : (type == 'extendedTextMessage') ? info.message.extendedTextMessage.text : (type == 'buttonsResponseMessage') ? info.message.buttonsResponseMessage.selectedButtonId : (type == 'listResponseMessage') ? info.message.listResponseMessage.singleSelectReply.selectedRowId : (type == 'templateButtonReplyMessage') ? info.message.templateButtonReplyMessage.selectedId : ''
-// Baileys puede entregar captions/textos como null; normalizar antes de usar substr/startsWith.
-body = typeof body === 'string' ? body : '';
+ const type = altpdf[0] === "senderKeyDistributionMessage"
+   ? (altpdf[1] === "messageContextInfo" ? altpdf[2] : altpdf[1])
+   : altpdf[0]
+
+ // Solo se procesan audios de usuarios con una creación de sticker pendiente.
+ const _sson = require('./settings/lib/stickersonido.js')
+ const _participante = info.key.participantPn || info.key.participant || from
+ if (_sson.hayPendiente(from, _participante)) {
+   try {
+     if (await _sson.alRecibir(Naufra, info, from)) return
+   } catch (e) {
+     console.log('[stickersonido]', e.message)
+   }
+ }
+
+ // Lista blanca: ningún otro texto, comando, imagen o evento entra al procesamiento pesado.
+ var body = (type === 'conversation') ? info.message.conversation
+   : (type === 'imageMessage') ? info.message.imageMessage?.caption
+   : (type === 'videoMessage') ? info.message.videoMessage?.caption
+   : (type === 'extendedTextMessage') ? info.message.extendedTextMessage?.text
+   : (type === 'buttonsResponseMessage') ? info.message.buttonsResponseMessage?.selectedButtonId
+   : (type === 'listResponseMessage') ? info.message.listResponseMessage?.singleSelectReply?.selectedRowId
+   : (type === 'templateButtonReplyMessage') ? info.message.templateButtonReplyMessage?.selectedId
+   : ''
+ body = typeof body === 'string' ? body.trim() : ''
+ if (!body.startsWith(prefixo)) return
+ const _comandoEntrada = body.slice(prefixo.length).trim().split(/\\s+/, 1)[0].toLowerCase()
+ if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound'].includes(_comandoEntrada)) return
+
+ const pes = body
 
 const budy = (type === 'conversation') ? info.message.conversation : (type === 'extendedTextMessage') ? info.message.extendedTextMessage.text : ''
 
