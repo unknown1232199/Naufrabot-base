@@ -45,7 +45,8 @@ const campo = (num, bytes) => Buffer.concat([varint(num * 8 + 2), varint(bytes.l
 function armarBytes(proto, stickerMessage, audioMessage) {
   const stickerBytes = proto.Message.StickerMessage.encode(stickerMessage).finish()
   const audioBytes = proto.Message.AudioMessage.encode(audioMessage).finish()
-  const stickerConSonido = Buffer.concat([Buffer.from(stickerBytes), campo(26, audioBytes)]) // StickerMessage.audioMessage = 26
+  const premiumCero = Buffer.from([0xc0, 0x01, 0x00]) // StickerMessage.premium = 24, valor 0
+  const stickerConSonido = Buffer.concat([Buffer.from(stickerBytes), premiumCero, campo(26, audioBytes)]) // StickerMessage.audioMessage = 26
   const mensajeInterno = campo(26, stickerConSonido)                                          // Message.stickerMessage = 26
   const futureProof = campo(1, mensajeInterno)                                                // FutureProofMessage.message = 1
   return campo(134, futureProof)                                                              // Message.audioStickerMessage = 134
@@ -132,17 +133,68 @@ async function ajustarVideo(buffer) {
 
 async function aOpus(buffer) {
   const id = crypto.randomBytes(6).toString('hex')
-  const entrada = path.join(os.tmpdir(), id + '.in'), salida = path.join(os.tmpdir(), id + '.ogg')
+  const entrada = path.join(os.tmpdir(), id + '.in')
+  const intermedio = path.join(os.tmpdir(), id + '.stereo.ogg')
+  const salida = path.join(os.tmpdir(), id + '.ogg')
   fs.writeFileSync(entrada, buffer)
   try {
-    // máx. 10 s, mono, Opus 48 kbps → muy por debajo del límite de 1 MB
-    await ffmpeg(['-y', '-i', entrada, '-vn', '-t', String(MAX_SEG), '-c:a', 'libopus', '-b:a', '48k', '-ac', '1', '-ar', '48000', '-application', 'voip', salida])
+    await ffmpeg(['-y', '-i', entrada, '-vn', '-t', String(MAX_SEG), '-c:a', 'libopus', '-b:a', '64k', intermedio])
+    await ffmpeg(['-y', '-i', intermedio, '-ac', '1', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', salida])
     const seg = Math.max(1, Math.min(MAX_SEG, await duracion(salida)))
     return { ogg: fs.readFileSync(salida), seg }
   } finally {
-    try { fs.unlinkSync(entrada) } catch (e) {}
-    try { fs.unlinkSync(salida) } catch (e) {}
+    for (const archivo of [entrada, intermedio, salida]) {
+      try { fs.unlinkSync(archivo) } catch (e) {}
+    }
   }
+}
+
+function agregarExifSonido(webp, audio) {
+  if (webp.toString('ascii', 0, 4) !== 'RIFF' || webp.toString('ascii', 8, 12) !== 'WEBP') throw new Error('El sticker generado no es un WebP válido')
+  const json = Buffer.from(JSON.stringify({
+    'sticker-pack-id': 'com.whatsapp.soundsticker',
+    'sticker-pack-name': 'Sound Sticker',
+    'sticker-pack-publisher': 'NaufraBot',
+    emojis: ['🔊'],
+    'sound-sha256': crypto.createHash('sha256').update(audio).digest('base64')
+  }), 'utf8')
+  const header = Buffer.from([0x49,0x49,0x2a,0x00,0x08,0x00,0x00,0x00,0x01,0x00,0x41,0x57,0x07,0x00,0x00,0x00,0x00,0x00,0x16,0x00,0x00,0x00])
+  header.writeUInt32LE(json.length, 14)
+  const exif = Buffer.concat([header, json])
+  const chunk = (name, data) => {
+    const h = Buffer.alloc(8)
+    h.write(name, 0, 4, 'ascii')
+    h.writeUInt32LE(data.length, 4)
+    return Buffer.concat([h, data, data.length % 2 ? Buffer.from([0]) : Buffer.alloc(0)])
+  }
+  const chunks = []
+  let offset = 12
+  let tieneVp8x = false
+  while (offset + 8 <= webp.length) {
+    const name = webp.toString('ascii', offset, offset + 4)
+    const size = webp.readUInt32LE(offset + 4)
+    const start = offset + 8
+    const end = start + size
+    if (end > webp.length) throw new Error('WebP truncado')
+    if (name !== 'EXIF') {
+      const data = Buffer.from(webp.subarray(start, end))
+      if (name === 'VP8X') {
+        if (data.length < 10) throw new Error('Cabecera VP8X inválida')
+        data[0] |= 0x08
+        tieneVp8x = true
+      }
+      chunks.push(chunk(name, data))
+    }
+    offset = end + (size % 2)
+  }
+  if (!tieneVp8x) throw new Error('El WebP no contiene cabecera VP8X')
+  chunks.push(chunk('EXIF', exif))
+  const body = Buffer.concat(chunks)
+  const out = Buffer.alloc(12)
+  out.write('RIFF', 0, 4, 'ascii')
+  out.writeUInt32LE(body.length + 4, 4)
+  out.write('WEBP', 8, 4, 'ascii')
+  return Buffer.concat([out, body])
 }
 
 // ---------------------------------------------------------------- envío
@@ -151,6 +203,7 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
   const { ogg, seg } = await aOpus(audioBuffer)
+  webp = agregarExifSonido(webp, ogg)
 
   try {
     parchearEncode(proto)
@@ -278,4 +331,4 @@ async function alRecibir(sock, info, chat) {
   return true
 }
 
-module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido, _ajustarVideo: ajustarVideo }
+module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido, _ajustarVideo: ajustarVideo, _agregarExifSonido: agregarExifSonido }
