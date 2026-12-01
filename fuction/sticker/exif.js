@@ -20,7 +20,7 @@ async function imageToWebp (media) {
                     "-vcodec", "libwebp",
                     "-vf", "scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:-1:-1:color=white@0.0",
                     "-frames:v", "1", "-lossless", "0", "-q:v", "75",
-                    "-compression_level", "3", "-threads", "1"
+                    " -compression_level", "0", "-threads", "1"
                 ])
                 .toFormat("webp")
                 .save(tmpFileOut)
