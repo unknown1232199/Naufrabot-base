@@ -10,8 +10,8 @@
 //   Message.audioStickerMessage (campo 134, FutureProofMessage)
 //     └ message.stickerMessage (campo 26)
 //         └ stickerMessage.audioMessage (campo 26 dentro del sticker) ← el sonido (OGG Opus)
-// Baileys 7.0.0-rc14 todavía no conoce esos campos y los borraría al enviar, así que el mensaje
-// se arma aquí en bytes ("en crudo"). Si algo falla, se manda el sticker y el audio por separado.
+// Baileys 7.0.0-rc14 todavía no conoce los campos de sonido. Se conserva el envío multimedia normal de Baileys
+// y se añade el campo protobuf 134 junto con el audio y el hash EXIF que WhatsApp necesita.
 
 const fs = require('fs')
 const os = require('os')
@@ -396,4 +396,4 @@ async function alRecibir(sock, info, chat) {
   return true
 }
 
-module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido }
+module.exports = { iniciar, alRecibir, hayPendiente, _pendientes: pendientes, _tieneSonido: tieneSonido }
