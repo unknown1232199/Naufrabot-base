@@ -226,7 +226,6 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     return void reply('❌ No pude preparar la imagen. Si es antigua, reenvíala e inténtalo de nuevo.')
   }
   // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio
-  const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
   if (sel.tipo === 'video' && !esGif && audioEnVideo) {
     try {
       const r = await enviar(naufra, from, webp, animado, buf, info)
