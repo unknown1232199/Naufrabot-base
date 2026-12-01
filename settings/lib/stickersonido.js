@@ -88,13 +88,13 @@ async function tieneSonido(buffer) {
   const archivo = path.join(os.tmpdir(), crypto.randomBytes(6).toString('hex') + '.mp4')
   fs.writeFileSync(archivo, buffer)
   try {
-    const pistas = await new Promise(ok => execFile('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? '' : String(out).trim())))
-    if (!pistas) return false
-    const max = await new Promise(ok => execFile('ffmpeg', ['-i', archivo, '-t', String(MAX_SEG), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 60000 }, (e, so, se) => {
-      const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(String(se || ''))
-      ok(m ? (m[1] === '-inf' ? -999 : Number(m[1])) : -999)
-    }))
-    return max > -50
+    // Basta comprobar que exista una pista de audio. volumedetect obligaba a decodificar
+    // todo el video y duplicaba el trabajo en hostings con CPU limitada.
+    const pistas = await new Promise(ok => execFile('ffprobe', [
+      '-v', 'error', '-select_streams', 'a:0',
+      '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo
+    ], { timeout: 15000 }, (e, out) => ok(e ? '' : String(out).trim())))
+    return !!pistas
   } catch (e) { return false } finally {
     try { fs.unlinkSync(archivo) } catch (e) {}
   }
@@ -134,16 +134,20 @@ async function ajustarVideo(buffer) {
 async function aOpus(buffer) {
   const id = crypto.randomBytes(6).toString('hex')
   const entrada = path.join(os.tmpdir(), id + '.in')
-  const intermedio = path.join(os.tmpdir(), id + '.stereo.ogg')
   const salida = path.join(os.tmpdir(), id + '.ogg')
   fs.writeFileSync(entrada, buffer)
   try {
-    await ffmpeg(['-y', '-i', entrada, '-vn', '-t', String(MAX_SEG), '-c:a', 'libopus', '-b:a', '64k', intermedio])
-    await ffmpeg(['-y', '-i', intermedio, '-ac', '1', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', salida])
+    // Una sola pasada: mono/48 kHz/32 kbps. La conversión anterior codificaba
+    // primero a estéreo y volvía a codificar el mismo audio a mono.
+    await ffmpeg([
+      '-y', '-i', entrada, '-vn', '-t', String(MAX_SEG),
+      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k',
+      '-threads', '1', salida
+    ])
     const seg = Math.max(1, Math.min(MAX_SEG, await duracion(salida)))
     return { ogg: fs.readFileSync(salida), seg }
   } finally {
-    for (const archivo of [entrada, intermedio, salida]) {
+    for (const archivo of [entrada, salida]) {
       try { fs.unlinkSync(archivo) } catch (e) {}
     }
   }
@@ -266,7 +270,6 @@ Y listo: un sticker que suena al tocarlo 🎶`)
   let webp, animado = false, buf
   try {
     buf = await bufferDe(naufra, sel.media, sel.tipo, sel.cit, from)
-    if (sel.tipo === 'video') buf = await ajustarVideo(buf)
     if (sel.tipo === 'sticker') {
       webp = buf
       animado = !!sel.media.isAnimated
