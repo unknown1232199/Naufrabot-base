@@ -425,20 +425,25 @@ const groupMembers = groupMetadata?.participants || [];
 const nome = info.pushName ? info.pushName : ''
 const groupAdmins = groupMembers.filter(p => p.admin);
 const Sadm = isGroup ? getGroupAdmins(groupAdmins) :''
-const isCmd = typeof body === 'string' && body.startsWith(prefixo)
-const messagesC = pes.slice(0).trim().split(/ +/).shift().toLowerCase()
-const args = isCmd
-  ? body.slice(prefixo.length).trim().split(/ +/).slice(1)
-  : [];
-const q = args.join(' ')
-const text = args.join(' ')
+// Indonesia usa el código telefónico +62. Baileys puede entregar PN o LID;
+ // se priorizan los campos PN y se conservan los demás como respaldo.
+const _idsTelefono = [info.key.senderPn, info.key.participantPn, sender, from, info.key.participant, info.key.participantAlt]
+  .filter(Boolean)
+  .map(j => String(j).split('@')[0].split(':')[0].replace(/\D/g, ''));
+const esIndonesia = _idsTelefono.some(n => n.startsWith('62'));
+const esBantuanIndonesia = esIndonesia && /^\/bantuan(?:\s|$)/i.test(body);
+const isCmd = typeof body === 'string' && (body.startsWith(prefixo) || esBantuanIndonesia);
+const messagesC = pes.slice(0).trim().split(/ +/).shift().toLowerCase();
+const cuerpoComando = esBantuanIndonesia ? body.slice(1) : body.slice(prefixo.length);
+const partesComando = isCmd ? cuerpoComando.trim().split(/ +/) : [];
+const args = partesComando.slice(1);
+const q = args.join(' ');
+const text = args.join(' ');
 
-  // MULTIPREFIJO 
+// MULTIPREFIJO
 const removeAccents = (str) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const comando = isCmd
-  ? removeAccents(
-      body.slice(prefixo.length).trim().split(/ +/)[0].toLowerCase()
-    )
+  ? removeAccents(partesComando[0].toLowerCase())
   : "";
 const mentions = (teks, memberr, id) => {
 (id == null || id == undefined || id == false) ? Naufra.sendMessage(from, {text: teks.trim(), mentions: memberr}) : Naufra.sendMessage(from, {text: teks.trim(), mentions: memberr})}
@@ -827,7 +832,7 @@ if (!isCmd) return;
 
 // INICIO DE COMANDOS
 // 🔊 Esta instalación está dedicada exclusivamente a stickers con sonido.
-if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'menu', 'help'].includes(comando)) return;
+if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'menu', 'help', 'bantuan'].includes(comando)) return;
 
 //solo funciona si está activado el bot
 // Si el grupo está en modo admin y el usuario no es admin ni owner, se bloquea su acceso
@@ -924,14 +929,36 @@ break;
   
   
   case 'menu':
-case 'help': {
-  await enviar(`🔊 *STICKERS CON SONIDO*
+case 'help':
+case 'bantuan': {
+  const prefijosSticker = [
+    `${prefixo}stickersonido`,
+    `${prefixo}stickeraudio`,
+    `${prefixo}saudio`,
+    `${prefixo}ssonido`,
+    `${prefixo}stickersound`
+  ].join('\n');
+  if (comando === 'bantuan') {
+    await enviar(`🔊 *STIKER DENGAN SUARA*
 
-1. Responde a una foto, video, GIF o sticker con *${prefixo}stickersonido*.
+Balas foto, video, GIF, atau stiker dengan salah satu perintah berikut:
+${prefijosSticker}
+
+Jika video memiliki suara, bot akan menggunakan audio tersebut. Untuk foto, GIF, atau stiker, kirim audio atau pesan suara setelahnya (maksimal 10 detik).
+
+Bot akan membuat stiker yang dapat diputar suaranya saat diketuk. 🎶`);
+  } else {
+    await enviar(`🔊 *STICKERS CON SONIDO*
+
+Puedes usar cualquiera de estos comandos:
+${prefijosSticker}
+
+1. Responde a una foto, video, GIF o sticker con uno de ellos.
 2. Si el video tiene sonido, se usa ese mismo audio.
 3. Si es una imagen, GIF o sticker, envía después un audio o nota de voz de hasta 10 segundos.
 
 El bot enviará un sticker que reproduce el sonido al tocarlo. 🎶`);
+  }
 }
 break;
 
