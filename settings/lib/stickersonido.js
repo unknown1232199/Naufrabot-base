@@ -206,7 +206,9 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
+  const tAudio = Date.now()
   const { ogg, seg } = await aOpus(audioBuffer)
+  const msAudio = Date.now() - tAudio
   webp = agregarExifSonido(webp, ogg)
 
   try {
@@ -214,10 +216,12 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
     const opts = { upload: sock.waUploadToServer }
     // WhatsApp necesita ambos medios preparados; subirlos en paralelo evita
     // esperar dos viajes de red consecutivos en el hosting.
+    const tSubida = Date.now()
     const [s, a] = await Promise.all([
       prepare({ sticker: webp }, opts),
       prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
     ])
+    console.log('[stickersonido] opus:', msAudio + 'ms | subida:', (Date.now() - tSubida) + 'ms')
     const stickerMessage = s.stickerMessage
     const audioMessage = a.audioMessage
     stickerMessage.isAnimated = !!animado
@@ -230,7 +234,9 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
     const bytes = armarBytes(proto, stickerMessage, audioMessage)
     const genId = pick(b, 'generateMessageIDV2') || pick(b, 'generateMessageID')
     const messageId = genId.length ? genId(sock.user && sock.user.id) : genId()
+    const tEnvio = Date.now()
     await sock.relayMessage(jid, { __crudo: bytes, audioStickerMessage: {} }, { messageId })
+    console.log('[stickersonido] envío final:', (Date.now() - tEnvio) + 'ms')
     return { ok: true }
   } catch (e) {
     console.log('[stickersonido] envío como sticker con sonido falló, mando por separado:', e.message)
@@ -273,7 +279,6 @@ Y listo: un sticker que suena al tocarlo 🎶`)
 
   let webp, animado = false, buf, audioEnVideo = false
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
-  const tInicio = Date.now()
   try {
     const tDescarga = Date.now()
     buf = await bufferDe(naufra, sel.media, sel.tipo, sel.cit, from)
@@ -340,7 +345,9 @@ async function alRecibir(sock, info, chat) {
   const p = pendientes.get(clave(chat, persona))
   pendientes.delete(clave(chat, persona))
   try {
+    const tDescargaAudio = Date.now()
     const buf = await bufferDe(sock, aud.m.media, 'audio', aud.cit, chat)
+    console.log('[stickersonido] descarga audio:', (Date.now() - tDescargaAudio) + 'ms')
     const r = await enviar(sock, chat, p.webp, p.animado, buf, info)
     if (!r.ok) await sock.sendMessage(chat, { text: '⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.' }, { quoted: info })
   } catch (e) {
