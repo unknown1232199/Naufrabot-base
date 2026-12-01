@@ -20,7 +20,7 @@
     "child_process": "^1.0.2",
     "crypto": "^1.0.1",
     "cheerio": "1.0.0",
-    "file-type": "^20.4.1",
+    "file-type": "16.5.4",
     "fluent-ffmpeg": "^2.1.2",
     "form-data": "^4.0.2",
     "fs-extra": "^11.3.0",
@@ -42,5 +42,8 @@
   "license": "ISC",
   "allowScripts": {
     "protobufjs@7.6.5": true
+  },
+  "overrides": {
+    "file-type": "16.5.4"
   }
 }
