@@ -18,6 +18,10 @@ const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
 const { execFile } = require('child_process')
+const ffmpegPath = require('ffmpeg-static')
+const ffprobePath = require('ffprobe-static').path
+if (!ffmpegPath || !ffprobePath) throw new Error('No se encontraron los binarios FFmpeg/FFprobe incluidos en npm')
+require('fluent-ffmpeg').setFfmpegPath(ffmpegPath)
 
 const ESPERA_MS = 2 * 60 * 1000
 const MAX_SEG = 10
@@ -104,19 +108,19 @@ function instalarCodec(proto) {
 
 // ---------------------------------------------------------------- audio
 function ffmpeg(args) {
-  return new Promise((ok, mal) => execFile('ffmpeg', args, { timeout: 60000 }, e => e ? mal(e) : ok()))
+  return new Promise((ok, mal) => execFile(ffmpegPath, args, { timeout: 60000 }, e => e ? mal(e) : ok()))
 }
 function duracion(archivo) {
-  return new Promise(ok => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? 0 : Math.ceil(Number(out) || 0))))
+  return new Promise(ok => execFile(ffprobePath, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? 0 : Math.ceil(Number(out) || 0))))
 }
 // ¿El video trae sonido de verdad? (pista de audio y que no sea puro silencio)
 async function tieneSonido(buffer) {
   const archivo = path.join(os.tmpdir(), crypto.randomBytes(6).toString('hex') + '.mp4')
   fs.writeFileSync(archivo, buffer)
   try {
-    const pistas = await new Promise(ok => execFile('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? '' : String(out).trim())))
+    const pistas = await new Promise(ok => execFile(ffprobePath, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', archivo], (e, out) => ok(e ? '' : String(out).trim())))
     if (!pistas) return false
-    const max = await new Promise(ok => execFile('ffmpeg', ['-i', archivo, '-t', String(MAX_SEG), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 60000 }, (e, so, se) => {
+    const max = await new Promise(ok => execFile(ffmpegPath, ['-i', archivo, '-t', String(MAX_SEG), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 60000 }, (e, so, se) => {
       const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(String(se || ''))
       ok(m ? (m[1] === '-inf' ? -999 : Number(m[1])) : -999)
     }))
