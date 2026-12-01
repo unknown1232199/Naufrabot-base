@@ -42,36 +42,49 @@ function varint(n) {
 const campo = (num, bytes) => Buffer.concat([varint(num * 8 + 2), varint(bytes.length), Buffer.from(bytes)])
 
 // Message con audioStickerMessage, en bytes
-function armarBytes(proto, stickerMessage, audioMessage) {
-  const stickerBytes = proto.Message.StickerMessage.encode(stickerMessage).finish()
-  const audioBytes = proto.Message.AudioMessage.encode(audioMessage).finish()
-  const premiumCero = Buffer.from([0xc0, 0x01, 0x00]) // StickerMessage.premium = 24, valor 0
-  const stickerConSonido = Buffer.concat([Buffer.from(stickerBytes), premiumCero, campo(26, audioBytes)]) // StickerMessage.audioMessage = 26
-  const mensajeInterno = campo(26, stickerConSonido)                                          // Message.stickerMessage = 26
-  const futureProof = campo(1, mensajeInterno)                                                // FutureProofMessage.message = 1
-  return campo(134, futureProof)                                                              // Message.audioStickerMessage = 134
-}
-
-// Baileys codifica con proto.Message.encode(...). Para nuestros mensajes (marcados con __crudo)
-// se devuelven los bytes ya armados, también cuando Baileys los envuelve para tus otros dispositivos.
+// Baileys no conoce los campos nuevos de sound stickers. Conservamos el
+// mensaje StickerMessage normal para que genere el stanza mediatype="sticker"
+// y solo cambiamos su serialización protobuf al formato nativo de WhatsApp.
 let parcheado = false
 function parchearEncode(proto) {
   if (parcheado) return
   parcheado = true
   const orig = proto.Message.encode.bind(proto.Message)
   const comoWriter = bytes => ({ finish: () => new Uint8Array(bytes) })
+
   proto.Message.encode = function (m, w) {
-    if (m && m.__crudo && !w) return comoWriter(m.__crudo)
+    if (m && !w && m.stickerMessage && m.stickerMessage.audioMessage) {
+      const resto = { ...m }
+      const sticker = { ...m.stickerMessage }
+      const audio = sticker.audioMessage
+      delete sticker.audioMessage
+      delete resto.stickerMessage
+
+      const base = Buffer.from(orig(resto).finish())
+      const stickerBase = Buffer.from(proto.Message.StickerMessage.encode(sticker).finish())
+      const audioBytes = Buffer.from(proto.Message.AudioMessage.encode(audio).finish())
+      const premiumCero = Buffer.from([0xc0, 0x01, 0x00])
+      const stickerConSonido = Buffer.concat([
+        stickerBase,
+        premiumCero,
+        campo(26, audioBytes)
+      ])
+      const wrapper = campo(134, campo(1, campo(26, stickerConSonido)))
+      return comoWriter(Buffer.concat([base, wrapper]))
+    }
+
     const dsm = m && m.deviceSentMessage
-    if (!w && dsm && dsm.message && dsm.message.__crudo) {
-      const resto = { ...m }; delete resto.deviceSentMessage
+    if (!w && dsm && dsm.message && dsm.message.stickerMessage && dsm.message.stickerMessage.audioMessage) {
+      const resto = { ...m }
+      delete resto.deviceSentMessage
       const base = Buffer.from(orig(resto).finish())
       const partes = []
       if (dsm.destinationJid) partes.push(campo(1, Buffer.from(String(dsm.destinationJid))))
-      partes.push(campo(2, dsm.message.__crudo))
+      partes.push(campo(2, Buffer.from(proto.Message.encode(dsm.message).finish()))
       if (dsm.phash) partes.push(campo(3, Buffer.from(String(dsm.phash))))
-      return comoWriter(Buffer.concat([base, campo(31, Buffer.concat(partes))])) // Message.deviceSentMessage = 31
+      return comoWriter(Buffer.concat([base, campo(31, Buffer.concat(partes))]))
     }
+
     return orig(m, w)
   }
 }
@@ -206,6 +219,7 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
+  const generar = pick(b, 'generateWAMessageFromContent')
   const tAudio = Date.now()
   const { ogg, seg } = await aOpus(audioBuffer)
   const msAudio = Date.now() - tAudio
@@ -214,33 +228,38 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   try {
     parchearEncode(proto)
     const opts = { upload: sock.waUploadToServer }
-    // WhatsApp necesita ambos medios preparados; subirlos en paralelo evita
-    // esperar dos viajes de red consecutivos en el hosting.
     const tSubida = Date.now()
     const [s, a] = await Promise.all([
       prepare({ sticker: webp }, opts),
       prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
     ])
     console.log('[stickersonido] opus:', msAudio + 'ms | subida:', (Date.now() - tSubida) + 'ms')
+
     const stickerMessage = s.stickerMessage
-    const audioMessage = a.audioMessage
     stickerMessage.isAnimated = !!animado
     stickerMessage.width = stickerMessage.width || 512
     stickerMessage.height = stickerMessage.height || 512
-    audioMessage.seconds = seg
+    stickerMessage.audioMessage = a.audioMessage
+    stickerMessage.audioMessage.mimetype = 'audio/ogg; codecs=opus'
+    stickerMessage.audioMessage.ptt = false
+    stickerMessage.audioMessage.seconds = seg
     if (quoted && quoted.key) {
-      stickerMessage.contextInfo = { stanzaId: quoted.key.id, participant: quoted.key.participant || quoted.key.remoteJid, quotedMessage: quoted.message }
+      stickerMessage.contextInfo = {
+        stanzaId: quoted.key.id,
+        participant: quoted.key.participant || quoted.key.remoteJid,
+        quotedMessage: quoted.message
+      }
     }
-    const bytes = armarBytes(proto, stickerMessage, audioMessage)
-    const genId = pick(b, 'generateMessageIDV2') || pick(b, 'generateMessageID')
-    const messageId = genId.length ? genId(sock.user && sock.user.id) : genId()
+
+    // Generar un mensaje de sticker estándar. El parche protobuf lo convierte
+    // en audioStickerMessage(134) sin perder el tipo de stanza de sticker.
+    const waMsg = generar(jid, { stickerMessage }, { userJid: sock.user && sock.user.id })
     const tEnvio = Date.now()
-    await sock.relayMessage(jid, { __crudo: bytes, audioStickerMessage: {} }, { messageId })
-    console.log('[stickersonido] envío final:', (Date.now() - tEnvio) + 'ms')
+    await sock.relayMessage(jid, waMsg.message, { messageId: waMsg.key.id })
+    console.log('[stickersonido] envío nativo:', (Date.now() - tEnvio) + 'ms')
     return { ok: true }
   } catch (e) {
     console.log('[stickersonido] envío como sticker con sonido falló, mando por separado:', e.message)
-    // Respaldo: sticker + nota de voz
     await sock.sendMessage(jid, { sticker: webp }, { quoted })
     await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted })
     return { ok: false, error: e.message }
