@@ -373,6 +373,8 @@ try {
   if (_sson.hayPendiente(from, info.key.participant || from) && await _sson.alRecibir(Naufra, info, from)) return
 } catch (e) { console.log('[stickersonido]', e.message) }
  var body = (type === 'conversation') ? info.message.conversation : (type == 'imageMessage') ? info.message.imageMessage.caption : (type == 'videoMessage') ? info.message.videoMessage.caption : (type == 'extendedTextMessage') ? info.message.extendedTextMessage.text : (type == 'buttonsResponseMessage') ? info.message.buttonsResponseMessage.selectedButtonId : (type == 'listResponseMessage') ? info.message.listResponseMessage.singleSelectReply.selectedRowId : (type == 'templateButtonReplyMessage') ? info.message.templateButtonReplyMessage.selectedId : ''
+// Baileys puede entregar captions/textos como null; normalizar antes de usar substr/startsWith.
+body = typeof body === 'string' ? body : '';
 
 const budy = (type === 'conversation') ? info.message.conversation : (type === 'extendedTextMessage') ? info.message.extendedTextMessage.text : ''
 
