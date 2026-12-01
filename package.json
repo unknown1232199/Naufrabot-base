@@ -4,7 +4,7 @@
   "description": "Base creada desde cero y 100% midificable.",
   "main": "index.js",
   "engines": {
-    "node": ">=20.18.1 <23"
+    "node": ">=18.17"
   },
   "scripts": {
     "start": "node index.js",
@@ -12,14 +12,14 @@
   },
   "dependencies": {
     "@adiwajshing/keyed-db": "^0.2.4",
-    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "@whiskeysockets/baileys": "6.7.16",
     "awesome-phonenumber": "^5.9.0",
     "axios": "^1.4.0",
     "cfonts": "^3.2.0",
     "chalk": "^4.1.2",
     "child_process": "^1.0.2",
     "crypto": "^1.0.1",
-    "cheerio": "^1.0.0",
+    "cheerio": "1.0.0",
     "file-type": "^20.4.1",
     "fluent-ffmpeg": "^2.1.2",
     "form-data": "^4.0.2",
@@ -41,7 +41,6 @@
   "author": "Naufra",
   "license": "ISC",
   "allowScripts": {
-    "@whiskeysockets/baileys@7.0.0-rc14": true,
     "protobufjs@7.6.5": true
   }
 }
