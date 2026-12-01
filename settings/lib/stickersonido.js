@@ -376,4 +376,4 @@ async function alRecibir(sock, info, chat) {
   return true
 }
 
-module.exports = { iniciar, alRecibir, hayPendiente, armarBytes, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido, _ajustarVideo: ajustarVideo, _agregarExifSonido: agregarExifSonido }
+module.exports = { iniciar, alRecibir, hayPendiente, parchearEncode, campo, varint, _pendientes: pendientes, _tieneSonido: tieneSonido, _ajustarVideo: ajustarVideo, _agregarExifSonido: agregarExifSonido }
