@@ -200,12 +200,12 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     if (sel.tipo === 'sticker') {
       webp = buf
       animado = !!sel.media.isAnimated
-    } else if (sel.tipo === 'video' && !esGif) {
+    } else if (sel.tipo === 'video') {
       const { writeExifVid } = require('../../fuction/sticker/exif.js')
       const meta = { packname: botName || 'Bot', author: pushname || '' }
       const [ruta, tieneAudio] = await Promise.all([
         writeExifVid(buf, meta),
-        tieneSonido(buf)
+        esGif ? Promise.resolve(false) : tieneSonido(buf)
       ])
       audioEnVideo = tieneAudio
       webp = fs.readFileSync(ruta)
