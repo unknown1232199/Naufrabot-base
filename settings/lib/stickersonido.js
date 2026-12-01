@@ -206,14 +206,20 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted) {
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
-  const { ogg, seg } = await aOpus(audioBuffer)
+  const inicio = Date.now()
+  const [audio, s] = await Promise.all([
+    aOpus(audioBuffer),
+    prepare({ sticker: webp }, { upload: sock.waUploadToServer })
+  ])
+  const { ogg, seg } = audio
   webp = agregarExifSonido(webp, ogg)
 
   try {
     parchearEncode(proto)
     const opts = { upload: sock.waUploadToServer }
-    const s = await prepare({ sticker: webp }, opts)
-    const a = await prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
+    const [a] = await Promise.all([
+      prepare({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds: seg }, opts)
+    ])
     const stickerMessage = s.stickerMessage
     const audioMessage = a.audioMessage
     stickerMessage.isAnimated = !!animado
@@ -267,26 +273,38 @@ async function iniciar(ctx) {
 
 Y listo: un sticker que suena al tocarlo 🎶`)
 
-  let webp, animado = false, buf
+  let webp, animado = false, buf, audioEnVideo = false
+  const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
+  const tInicio = Date.now()
   try {
+    const tDescarga = Date.now()
     buf = await bufferDe(naufra, sel.media, sel.tipo, sel.cit, from)
+    const msDescarga = Date.now() - tDescarga
     if (sel.tipo === 'sticker') {
       webp = buf
       animado = !!sel.media.isAnimated
     } else {
-      // Convertir directamente a WebP: sin EXIF ni nombre de paquete.
-      // Evita una segunda escritura del archivo y elimina la marca NaufraBot.
       const { imageToWebp, videoToWebp } = require('../../fuction/sticker/exif.js')
-      webp = sel.tipo === 'image' ? await imageToWebp(buf) : await videoToWebp(buf)
+      if (sel.tipo === 'video' && !esGif) {
+        // La inspección de audio es ligera: ejecutarla en paralelo con WebP evita
+        // sumar el tiempo de ffprobe al tiempo de conversión del video.
+        const tProceso = Date.now()
+        const resultados = await Promise.all([videoToWebp(buf), tieneSonido(buf)])
+        webp = resultados[0]
+        audioEnVideo = resultados[1]
+        console.log('[stickersonido] descarga:', msDescarga + 'ms | video+audio:', (Date.now() - tProceso) + 'ms')
+      } else {
+        webp = sel.tipo === 'image' ? await imageToWebp(buf) : await videoToWebp(buf)
+        console.log('[stickersonido] descarga:', msDescarga + 'ms | conversion:', (Date.now() - tDescarga - msDescarga) + 'ms')
+      }
       animado = sel.tipo === 'video'
     }
   } catch (e) {
-    console.log('[stickersonido] imagen:', e.message)
+    console.log('[stickersonido] preparación:', e.message)
     return void reply('❌ No pude preparar la imagen. Si es antigua, reenvíala e inténtalo de nuevo.')
   }
   // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio
-  const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
-  if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
+  if (sel.tipo === 'video' && !esGif && audioEnVideo) {
     try {
       const r = await enviar(naufra, from, webp, animado, buf, info)
       if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
