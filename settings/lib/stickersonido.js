@@ -191,7 +191,7 @@ async function iniciar(ctx) {
 Y listo: un sticker que suena al tocarlo 🎶`)
   if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 10) return void reply('🎞️ El video debe durar máximo 10 segundos.')
 
-  let webp, animado = false, buf
+  let webp, animado = false, buf, audioEnVideo = false
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
   try {
     const tDescarga = Date.now()
@@ -203,10 +203,11 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     } else if (sel.tipo === 'video' && !esGif) {
       const { writeExifVid } = require('../../fuction/sticker/exif.js')
       const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const [ruta] = await Promise.all([
+      const [ruta, tieneAudio] = await Promise.all([
         writeExifVid(buf, meta),
         tieneSonido(buf)
       ])
+      audioEnVideo = tieneAudio
       webp = fs.readFileSync(ruta)
       try { fs.unlinkSync(ruta) } catch (e) {}
       animado = true
@@ -226,7 +227,7 @@ Y listo: un sticker que suena al tocarlo 🎶`)
   }
   // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
-  if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
+  if (sel.tipo === 'video' && !esGif && audioEnVideo) {
     try {
       const r = await enviar(naufra, from, webp, animado, buf, info)
       if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
