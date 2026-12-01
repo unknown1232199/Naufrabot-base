@@ -35,7 +35,7 @@ const vistaUnicaPath = './settings/Grupo/Json/vistaunica.json'
 const gruposVistaUnica = () => { try { return JSON.parse(fs.readFileSync(vistaUnicaPath)) } catch { return [] } }
 const { default: makeWASocket,
   DisconnectReason, JulsBotIncConnect, getAggregateVotesInPollMessage, delay, makeCacheableSignalKeyStore, useMultiFileAuthState,
- fetchLatestBaileysVersion, 
+ fetchLatestBaileysVersion, fetchLatestWaWebVersion, 
  generateForwardMessageContent,
  prepareWAMessageMedia, 
  generateWAMessageFromContent, 
@@ -184,7 +184,24 @@ async function startProo() {
 
   // Estado de sesión
   const { state, saveCreds } = await useMultiFileAuthState("./session");
-  const { version, isLatest } = await fetchLatestBaileysVersion();
+  // WhatsApp puede rechazar con 405 la versión fija publicada por Baileys.
+  // Primero consultamos la revisión viva de web.whatsapp.com; si falla, usamos
+  // la versión de respaldo de Baileys y dejamos el origen visible en el registro.
+  let version
+  let origenVersion = 'WhatsApp Web'
+  const versionWA = await fetchLatestWaWebVersion()
+  if (versionWA?.isLatest && Array.isArray(versionWA.version) && versionWA.version.length === 3) {
+    version = versionWA.version
+  } else {
+    const versionBaileys = await fetchLatestBaileysVersion()
+    if (!Array.isArray(versionBaileys?.version) || versionBaileys.version.length !== 3) {
+      throw new Error('No se pudo obtener una versión válida de WhatsApp Web ni de Baileys.')
+    }
+    version = versionBaileys.version
+    origenVersion = 'respaldo Baileys'
+    console.log(chalk.yellow('⚠️ No se pudo consultar la versión viva de WhatsApp Web:'), versionWA?.error?.message || 'respuesta no válida')
+  }
+  console.log(chalk.cyan('🌐 Versión WA Web (' + origenVersion + '):'), version.join('.'))
   const msgRetryCounterCache = new NodeCache();
 
   // Crear socket
