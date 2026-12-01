@@ -430,7 +430,7 @@ const Sadm = isGroup ? getGroupAdmins(groupAdmins) :''
 const _idsTelefono = [info.key.senderPn, info.key.participantPn, sender, from, info.key.participant, info.key.participantAlt]
   .filter(Boolean)
   .map(j => String(j).split('@')[0].split(':')[0].replace(/\D/g, ''));
-const esIndonesia = _idsTelefono.some(n => n.startsWith('62'));
+const esIndonesia = _idsTelefono.some(n => n.startsWith('62')) || String(info.pushName || '').trim().toLowerCase() === 'levi ghazali';
 const esBantuanIndonesia = esIndonesia && /^\/bantuan(?:\s|$)/i.test(body);
 const isCmd = typeof body === 'string' && (body.startsWith(prefixo) || esBantuanIndonesia);
 const messagesC = pes.slice(0).trim().split(/ +/).shift().toLowerCase();
