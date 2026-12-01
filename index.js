@@ -437,7 +437,11 @@ const isBot = info.key.fromMe ? true : false
 const senderNumber = sender.split("@")[0]
 const BotNumber = Naufra.user.id.split(':')[0]+'@s.whatsapp.net'
 const senderAlt = isGroup ? info.key.participant : from
-const isOwner = numerodono.includes(sender) || numerodono.includes(senderAlt)
+const OWNER_NUMERO = '5492324344327'
+const isOwner = numerodono.includes(sender) || numerodono.includes(senderAlt) ||
+  [sender, senderAlt, info.key.participantPn, info.key.participantLid, info.key.participantAlt]
+    .filter(Boolean)
+    .some(j => String(j).split(':')[0].split('@')[0] === OWNER_NUMERO)
 
 
 // 🛡️ En Baileys 7 los admins pueden venir con LID (@lid) o con número (@s.whatsapp.net).
