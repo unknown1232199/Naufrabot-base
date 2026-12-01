@@ -350,8 +350,6 @@ Naufra.ev.on("groups.update", (updates) => {
   for (const u of updates || []) if (u?.id) groupCache.delete(u.id)
 })
 
-Naufra.ev.on("messages.upsert",  () => { })
-
 // ══════════════════════════════════════════════════════════
 // 📩 LECTOR DE MENSAJES — aquí se detectan los comandos
 // ══════════════════════════════════════════════════════════
