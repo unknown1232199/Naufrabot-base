@@ -331,23 +331,23 @@ async function startProo() {
     console.log(chalk.yellow("⌛ Esperando que WhatsApp abra el WebSocket (máximo 15 segundos)..."));
     const conectado = await new Promise(resolve => {
       let terminado = false
+      let esperarApertura
       const finalizar = valor => {
         if (terminado) return
         terminado = true
         clearTimeout(limite)
+        if (esperarApertura) Naufra.ev.off('connection.update', esperarApertura)
         resolve(valor)
       }
       const limite = setTimeout(() => finalizar(false), 15000)
       if (Naufra.ws?.readyState === 1) finalizar(true)
-      else Naufra.ev.on('connection.update', function esperarApertura(update) {
-        if (update.connection === 'open' || Naufra.ws?.readyState === 1) {
-          Naufra.ev.off('connection.update', esperarApertura)
-          finalizar(true)
-        } else if (update.connection === 'close') {
-          Naufra.ev.off('connection.update', esperarApertura)
-          finalizar(false)
+      else {
+        esperarApertura = update => {
+          if (update.connection === 'open' || Naufra.ws?.readyState === 1) finalizar(true)
+          else if (update.connection === 'close') finalizar(false)
         }
-      })
+        Naufra.ev.on('connection.update', esperarApertura)
+      }
     })
     if (!conectado || Naufra.ws?.readyState !== 1) {
       console.log(chalk.yellow("⚠️ WhatsApp no abrió el WebSocket. Se reintentará con espera."));
