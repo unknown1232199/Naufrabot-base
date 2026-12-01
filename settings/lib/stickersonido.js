@@ -187,11 +187,10 @@ Y listo: un sticker que suena al tocarlo 🎶`)
       webp = buf
       animado = !!sel.media.isAnimated
     } else {
-      const { writeExifImg, writeExifVid } = require('../../fuction/sticker/exif.js')
-      const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta)
-      webp = fs.readFileSync(ruta)
-      try { fs.unlinkSync(ruta) } catch (e) {}
+      // Convertir directamente a WebP: sin EXIF ni nombre de paquete.
+      // Evita una segunda escritura del archivo y elimina la marca NaufraBot.
+      const { imageToWebp, videoToWebp } = require('../../fuction/sticker/exif.js')
+      webp = sel.tipo === 'image' ? await imageToWebp(buf) : await videoToWebp(buf)
       animado = sel.tipo === 'video'
     }
   } catch (e) {
