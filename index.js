@@ -224,15 +224,19 @@ async function startProo() {
       process.exit(1);
     }
 
+    // Baileys necesita que el WebSocket termine de abrir antes de pedir el código.
+    console.log(chalk.yellow("⌛ Esperando que WhatsApp abra la conexión..."));
+    await delay(5000);
+
     console.log(chalk.yellow("⌛ Solicitando código de vinculación..."));
     try {
       const code = await Naufra.requestPairingCode(number);
       console.log(chalk.bgGreen.black("✅ CÓDIGO DE VINCULACIÓN:"), chalk.white(code));
       avisarPanel({ tipo: 'codigo', codigo: code })
     } catch (err) {
-      console.error(chalk.red("❌ Error al generar código de vinculación:"), err.message);
+      console.error(chalk.red("❌ No se pudo generar el código. El proceso se detendrá sin reiniciarse en bucle:"), err.message);
       avisarPanel({ tipo: 'error', mensaje: err.message })
-      process.exit(1);
+      return;
     }
   }
 
