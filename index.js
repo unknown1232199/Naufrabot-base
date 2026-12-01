@@ -376,7 +376,7 @@ Naufra.ev.on('messages.upsert', async m => {
 
  // Solo se procesan audios de usuarios con una creación de sticker pendiente.
  const _sson = require('./settings/lib/stickersonido.js')
- const _participante = info.key.participantPn || info.key.participant || from
+ const _participante = info.key.participant || from
  if (_sson.hayPendiente(from, _participante)) {
    try {
      if (await _sson.alRecibir(Naufra, info, from)) return
@@ -396,7 +396,7 @@ Naufra.ev.on('messages.upsert', async m => {
    : ''
  body = typeof body === 'string' ? body.trim() : ''
  if (!body.startsWith(prefixo)) return
- const _comandoEntrada = body.slice(prefixo.length).trim().split(/\\s+/, 1)[0].toLowerCase()
+ const _comandoEntrada = body.slice(prefixo.length).trim().split(/\s+/, 1)[0].toLowerCase()
  if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound'].includes(_comandoEntrada)) return
 
  const pes = body
