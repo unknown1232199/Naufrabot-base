@@ -197,15 +197,14 @@ function exifWhatsApp(chunks, soundSha256) {
   meta['sound-sha256'] = soundSha256
 
   const json = Buffer.from(JSON.stringify(meta), 'utf8')
-  const head = Buffer.alloc(26)
-  head[0] = 0x4d; head[1] = 0x4d; head[2] = 0; head[3] = 0x2a
-  head.writeUInt32BE(8, 4)
-  head.writeUInt16BE(1, 8)
-  head.writeUInt16BE(0x5741, 10)
-  head.writeUInt16BE(7, 12)
-  head.writeUInt32BE(json.length, 14)
-  head.writeUInt32BE(26, 18)
-  head.writeUInt32BE(0, 22)
+  // Formato TIFF EXIF de WhatsApp: little-endian (II), tag WA (0x5741).
+  // El bloque tiene 22 bytes; el JSON comienza inmediatamente después.
+  const head = Buffer.from([
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x16, 0x00, 0x00, 0x00
+  ])
+  head.writeUInt32LE(json.length, 14)
   return Buffer.concat([head, json])
 }
 function prepararWebpSonido(webp, soundSha256, durationMs) {
