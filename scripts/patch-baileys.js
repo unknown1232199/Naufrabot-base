@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 
 const target = path.join(__dirname, '..', 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'Socket', 'messages-send.js')
+const marker = 'retrying sender-key sessions per JID'
 
 if (!fs.existsSync(target)) {
   console.warn('[patch-baileys] No se encontró messages-send.js; se omite el parche.')
@@ -9,14 +10,24 @@ if (!fs.existsSync(target)) {
 }
 
 let source = fs.readFileSync(target, 'utf8')
-const original = /await assertSessions\(senderKeyJids, false\);\s*const result = await createParticipantNodes\(senderKeyJids, senderKeyMsg, extraAttrs\);/
 
-if (source.includes('retrying sender-key sessions per JID')) {
-  console.log('[patch-baileys] El parche para envíos grupales ya está aplicado.')
-  process.exit(0)
+// Quita la primera versión del parche, que dejaba referencias duplicadas a result.
+if (source.includes(marker)) {
+  const oldPatch = /let reachableRecipients = \[\.\.\.senderKeyJids\][\s\S]*?participants\.push\(\.\.\.result\.nodes\)\s*\}/
+  if (oldPatch.test(source)) source = source.replace(oldPatch, '')
+  else {
+    console.warn('[patch-baileys] Se detectó una variante del parche; no se modificó.')
+    process.exit(0)
+  }
 }
 
+const original = /await assertSessions\(senderKeyJids, false\);\s*const result = await createParticipantNodes\(senderKeyJids, senderKeyMsg, extraAttrs\);\s*shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity \|\| result\.shouldIncludeDeviceIdentity;\s*participants\.push\(\.\.\.result\.nodes\);/
+
 if (!original.test(source)) {
+  if (source.includes(marker)) {
+    console.log('[patch-baileys] El parche de sesiones grupales ya está aplicado.')
+    process.exit(0)
+  }
   console.warn('[patch-baileys] No coincide la versión instalada de Baileys; no se modificó.')
   process.exit(0)
 }
@@ -48,12 +59,13 @@ try {
   }
 }
 
+let result = { nodes: [], shouldIncludeDeviceIdentity: false }
 if (reachableRecipients.length) {
-  const result = await createParticipantNodes(reachableRecipients, senderKeyMsg, extraAttrs);
-  shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity || result.shouldIncludeDeviceIdentity
-  participants.push(...result.nodes)
-}`
+  result = await createParticipantNodes(reachableRecipients, senderKeyMsg, extraAttrs)
+}
+shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity || result.shouldIncludeDeviceIdentity
+participants.push(...result.nodes);`
 
 source = source.replace(original, replacement)
 fs.writeFileSync(target, source)
-console.log('[patch-baileys] Parche de sesiones grupales aplicado correctamente.')
+console.log('[patch-baileys] Parche de sesiones grupales aplicado correctamente (v2).')
