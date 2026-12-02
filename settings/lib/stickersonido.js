@@ -10,8 +10,8 @@
 //   Message.audioStickerMessage (campo 134, FutureProofMessage)
 //     └ message.stickerMessage (campo 26)
 //         └ stickerMessage.audioMessage (campo 26 dentro del sticker) ← el sonido (OGG Opus)
-// Baileys 7.0.0-rc14 todavía no conoce los campos de sonido. Se conserva el envío multimedia normal de Baileys
-// y se añade el campo protobuf 134 junto con el audio y el hash EXIF que WhatsApp necesita.
+// Baileys 7.0.0-rc14 requiere extender WAProto antes del envío. El postinstall añade los campos 134 y 26
+// siguiendo el parche OG; el mensaje se construye explícitamente como audioStickerMessage.
 
 const fs = require('fs')
 const os = require('os')
@@ -30,78 +30,6 @@ async function baileys() {
   return _b
 }
 const pick = (b, k) => b[k] || (b.default && b.default[k])
-
-// ---------------------------------------------------------------- codec nativo de sound stickers para Baileys rc14
-const INSTALLED = Symbol.for('naufra.soundStickerCodec.installed')
-const ATTACHMENT = Symbol.for('naufra.soundStickerCodec.attachment')
-const pendingWeak = new WeakMap()
-const pendingByHash = new Map()
-
-function cloneOmit(obj, omitted) {
-  const copy = Object.create(Object.getPrototypeOf(obj) || Object.prototype)
-  for (const key of Object.keys(obj)) if (!omitted.has(key)) copy[key] = obj[key]
-  return copy
-}
-
-function registrarAudioSticker(stickerMessage, audioBytes) {
-  const entry = { audioBytes: Buffer.from(audioBytes), premium: 0, emojis: '🔊', ts: Date.now() }
-  pendingWeak.set(stickerMessage, entry)
-  try { Object.defineProperty(stickerMessage, ATTACHMENT, { value: entry, enumerable: false, configurable: true }) } catch (e) {}
-  if (stickerMessage.fileEncSha256) {
-    const key = Buffer.from(stickerMessage.fileEncSha256).toString('hex')
-    pendingByHash.set(key, entry)
-  }
-}
-
-function buscarAudioSticker(stickerMessage) {
-  if (!stickerMessage || typeof stickerMessage !== 'object') return null
-  if (stickerMessage[ATTACHMENT]) return stickerMessage[ATTACHMENT]
-  if (pendingWeak.has(stickerMessage)) return pendingWeak.get(stickerMessage)
-  if (stickerMessage.fileEncSha256) {
-    const key = Buffer.from(stickerMessage.fileEncSha256).toString('hex')
-    const entry = pendingByHash.get(key)
-    if (entry && Date.now() - entry.ts < 10 * 60 * 1000) return entry
-    pendingByHash.delete(key)
-  }
-  return null
-}
-
-function instalarCodec(proto) {
-  if (proto.Message[INSTALLED]) return
-  const originalEncode = proto.Message.encode
-  const hasNativeAudio = Object.prototype.hasOwnProperty.call(proto.Message.StickerMessage.prototype || {}, 'audioMessage')
-
-  function escribirStickerConAudio(writer, sticker, attachment) {
-    writer.uint32((26 << 3) | 2).fork()
-    const clean = hasNativeAudio
-      ? cloneOmit(sticker, new Set(['premium', 'emojis', 'audioMessage']))
-      : sticker
-    proto.Message.StickerMessage.encode(clean, writer)
-    writer.uint32((24 << 3) | 0).uint32(attachment.premium || 0)
-    if (attachment.emojis) writer.uint32((25 << 3) | 2).string(attachment.emojis)
-    if (attachment.audioBytes?.length) writer.uint32((26 << 3) | 2).bytes(attachment.audioBytes)
-    writer.ldelim()
-  }
-
-  proto.Message.encode = function encodeConAudioSticker(message, writer) {
-    if (message && typeof message === 'object' && message.stickerMessage) {
-      const attachment = buscarAudioSticker(message.stickerMessage)
-      if (attachment) {
-        const rest = cloneOmit(message, new Set(['stickerMessage', 'audioStickerMessage']))
-        const out = originalEncode.call(this, rest, writer)
-        out.uint32((134 << 3) | 2).fork()
-        out.uint32((1 << 3) | 2).fork()
-        escribirStickerConAudio(out, message.stickerMessage, attachment)
-        out.ldelim()
-        out.ldelim()
-        return out
-      }
-    }
-    return originalEncode.call(this, message, writer)
-  }
-
-  Object.defineProperty(proto.Message, INSTALLED, { value: true, enumerable: false })
-}
 
 // ---------------------------------------------------------------- audio
 function ffmpeg(args) {
@@ -248,7 +176,7 @@ function prepararWebpSonido(webp, soundSha256, durationMs) {
   riff.write('RIFF', 0, 4, 'ascii')
   riff.writeUInt32LE(4 + body.length, 4)
   riff.write('WEBP', 8, 4, 'ascii')
-  return Buffer.concat([riff, body])
+  return { buffer: Buffer.concat([riff, body]), dims }
 }
 
 // ---------------------------------------------------------------- envío
@@ -256,43 +184,37 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted, maxSeg = MA
   const b = await baileys()
   const proto = pick(b, 'proto')
   const prepare = pick(b, 'prepareWAMessageMedia')
-  const generate = pick(b, 'generateWAMessage')
-  if (!prepare || !generate) throw new Error('Baileys no exporta prepareWAMessageMedia/generateWAMessage')
-  instalarCodec(proto)
+  const generateFromContent = pick(b, 'generateWAMessageFromContent')
+  if (!prepare || !generateFromContent || !proto?.Message?.AudioMessage) {
+    throw new Error('Baileys no exporta las funciones o el esquema necesarios para audioStickerMessage')
+  }
 
   const { ogg, seg, soundSha256 } = await aOpus(audioBuffer, maxSeg)
-  const webpSonido = prepararWebpSonido(webp, soundSha256, seg * 1000)
+  const { buffer: webpSonido, dims } = prepararWebpSonido(webp, soundSha256, seg * 1000)
   const userJid = sock.authState?.creds?.me?.id || sock.user?.id
   if (!userJid) throw new Error('No se encontró el JID autenticado de Baileys')
 
   const t0 = Date.now()
-  const audioPrepared = await prepare({
+  const uploadOpts = { upload: sock.waUploadToServer }
+  const { audioMessage } = await prepare({
     audio: ogg,
     mimetype: 'audio/ogg; codecs=opus',
     ptt: false,
     seconds: seg
-  }, { upload: sock.waUploadToServer })
-  const audioMessage = audioPrepared.audioMessage
-  const audioBytes = proto.Message.AudioMessage.encode(audioMessage).finish()
+  }, uploadOpts)
+  const { stickerMessage } = await prepare({
+    sticker: webpSonido
+  }, uploadOpts)
 
-  const full = await generate(jid, {
-    sticker: webpSonido,
-    mimetype: 'image/webp',
-    isAnimated: true,
-    width: 512,
-    height: 512
-  }, {
-    userJid,
-    upload: sock.waUploadToServer,
-    quoted
-  })
-  if (!full.message?.stickerMessage) throw new Error('Baileys no generó stickerMessage')
-  full.message.stickerMessage.isAnimated = true
-  full.message.stickerMessage.width = 512
-  full.message.stickerMessage.height = 512
-  registrarAudioSticker(full.message.stickerMessage, audioBytes)
+  stickerMessage.isAnimated = !!animado
+  stickerMessage.width = dims.w
+  stickerMessage.height = dims.h
+  stickerMessage.audioMessage = audioMessage
 
-  await sock.relayMessage(jid, full.message, { messageId: full.key.id })
+  const content = { audioStickerMessage: { message: { stickerMessage } } }
+  const waMsg = generateFromContent(jid, content, { userJid, quoted })
+  await sock.relayMessage(jid, waMsg.message, { messageId: waMsg.key.id })
+
   console.log('[stickersonido] audio OGG:', ogg.length, 'bytes |', seg, 's | WebP+EXIF:', webpSonido.length, 'bytes | subida y envío:', Date.now() - t0, 'ms')
   return { ok: true }
 }
