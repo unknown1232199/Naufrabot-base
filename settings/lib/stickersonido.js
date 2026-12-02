@@ -3,7 +3,7 @@
 // Cómo se usa:
 //   1) Responde a una foto, video, GIF o sticker con /stickersonido
 //      · Si es un VIDEO con sonido, el bot usa el sonido del mismo video y listo.
-//   2) Si es foto, GIF, sticker o video sin sonido: envía un audio o nota de voz (máx. 10 s) en 2 minutos
+//   2) Si es foto, GIF, sticker o video sin sonido: envía un audio o nota de voz (máx. 40 s) en 2 minutos
 //   → el bot manda UN sticker que suena al tocarlo.
 //
 // Cómo funciona por dentro (igual que WhatsApp):
@@ -21,7 +21,7 @@ const { execFile } = require('child_process')
 const ffmpegPath = process.env.FFMPEG_PATH || require('ffmpeg-static') || 'ffmpeg'
 
 const ESPERA_MS = 2 * 60 * 1000
-const MAX_SEG = 10
+const MAX_SEG = 40
 const pendientes = new Map() // `${chat}|${persona}` → { webp, animado, ts }
 
 const _b = {}
@@ -33,10 +33,10 @@ const pick = (b, k) => b[k] || (b.default && b.default[k])
 
 // ---------------------------------------------------------------- audio
 function ffmpeg(args) {
-  return new Promise((ok, mal) => execFile(ffmpegPath, args, { timeout: 60000 }, e => e ? mal(e) : ok()))
+  return new Promise((ok, mal) => execFile(ffmpegPath, args, { timeout: 120000 }, e => e ? mal(e) : ok()))
 }
 function duracion(archivo) {
-  return new Promise(ok => execFile(ffmpegPath, ['-i', archivo, '-f', 'null', '-'], { timeout: 30000 }, (e, out, err) => { const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err || '')); ok(m ? Math.ceil(Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) : 0) }))
+  return new Promise(ok => execFile(ffmpegPath, ['-i', archivo, '-f', 'null', '-'], { timeout: 30000 }, (e, out, err) => { const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err || '')); ok(m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0) }))
 }
 // ¿El video trae sonido de verdad? (pista de audio y que no sea puro silencio)
 async function tieneSonido(buffer) {
@@ -248,7 +248,7 @@ async function iniciar(ctx) {
 3️⃣ Si es foto, GIF o sticker, luego envía un *audio o nota de voz* (máx. ${MAX_SEG} s)
 
 Y listo: un sticker que suena al tocarlo 🎶`)
-  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 10) return void reply('🎞️ El video debe durar máximo 10 segundos.')
+  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > MAX_SEG) return void reply('🎞️ El video debe durar máximo 40 segundos.')
 
   let webp, animado = false, buf
   try {
@@ -259,7 +259,7 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     } else {
       const { writeExifImg, writeExifVid } = require('../../fuction/sticker/exif.js')
       const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta)
+      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta, MAX_SEG)
       webp = fs.readFileSync(ruta)
       try { fs.unlinkSync(ruta) } catch (e) {}
       animado = sel.tipo === 'video'
@@ -272,7 +272,7 @@ Y listo: un sticker que suena al tocarlo 🎶`)
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
   if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
     try {
-      const r = await enviar(naufra, from, webp, animado, buf, info, 5)
+      const r = await enviar(naufra, from, webp, animado, buf, info, MAX_SEG)
       if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
     } catch (e) {
       console.log('[stickersonido] video:', e.message)
