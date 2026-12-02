@@ -225,7 +225,7 @@ function main() {
   let content = original
   if (!hasField134) content = applyEdits(content, MESSAGE_EDITS)
   if (!hasField26) {
-    content = patchScopedBlock(content, 'Message.StickerMessage = (function() {', 'return StickerMessage;\\n        })();', STICKER_MESSAGE_EDITS)
+    content = patchScopedBlock(content, 'Message.StickerMessage = (function() {', 'return StickerMessage;\n        })();', STICKER_MESSAGE_EDITS)
   }
   fs.writeFileSync(TARGET, content, 'utf8')
   verifyRoundTrip()
