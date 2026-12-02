@@ -110,21 +110,19 @@ function ffmpeg(args) {
 function duracion(archivo) {
   return new Promise(ok => execFile(ffmpegPath, ['-i', archivo, '-f', 'null', '-'], { timeout: 30000 }, (e, out, err) => { const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err || '')); ok(m ? Math.ceil(Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) : 0) }))
 }
-// Comprueba si el video tiene una pista de audio decodificable.
-// No usamos volumedetect: puede dar falsos negativos con audios bajos o ciertos códecs.
+// ¿El video trae sonido de verdad? (pista de audio y que no sea puro silencio)
 async function tieneSonido(buffer) {
   const archivo = path.join(os.tmpdir(), crypto.randomBytes(6).toString('hex') + '.mp4')
   fs.writeFileSync(archivo, buffer)
   try {
-    return await new Promise(resolve => execFile(
-      ffmpegPath,
-      ['-hide_banner', '-loglevel', 'error', '-i', archivo, '-map', '0:a:0', '-t', '0.25', '-f', 'null', '-'],
-      { timeout: 30000 },
-      error => resolve(!error)
-    ))
-  } catch (e) {
-    return false
-  } finally {
+    const max = await new Promise(ok => execFile(ffmpegPath, ['-hide_banner', '-i', archivo, '-t', String(MAX_SEG), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeout: 60000 }, (e, so, se) => {
+      const log = String(se || '')
+      if (!/Stream #\d+:\d+.*Audio:/.test(log)) return ok(-999)
+      const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(log)
+      ok(m ? (m[1] === '-inf' ? -999 : Number(m[1])) : -999)
+    }))
+    return max > -50
+  } catch (e) { return false } finally {
     try { fs.unlinkSync(archivo) } catch (e) {}
   }
 }
@@ -329,9 +327,7 @@ async function iniciar(ctx) {
 3️⃣ Si es foto, GIF o sticker, luego envía un *audio o nota de voz* (máx. ${MAX_SEG} s)
 
 Y listo: un sticker que suena al tocarlo 🎶`)
-  // El sticker animado y su audio usan solo los primeros 5 segundos del video.
-  // Permitimos clips más largos para no rechazar videos como el de 11 segundos.
-  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 60) return void reply('🎞️ El video debe durar máximo 60 segundos.')
+  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > 10) return void reply('🎞️ El video debe durar máximo 10 segundos.')
 
   let webp, animado = false, buf
   try {
@@ -351,23 +347,18 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     console.log('[stickersonido] imagen:', e.message)
     return void reply('❌ No pude preparar la imagen. Si es antigua, reenvíala e inténtalo de nuevo.')
   }
-  // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio.
-  // Solo comprobamos que exista una pista decodificable; no exigimos volumen mínimo.
+  // 🎬 Video con sonido (no GIF): se usa el sonido del mismo video, sin pedir audio
   const esGif = sel.tipo === 'video' && !!sel.media.gifPlayback
-  if (sel.tipo === 'video' && !esGif) {
-    const conAudio = await tieneSonido(buf)
-    console.log('[stickersonido] video:', conAudio ? 'pista de audio detectada' : 'sin pista de audio')
-    if (conAudio) {
-      try {
-        const r = await enviar(naufra, from, webp, animado, buf, info, 5)
-        if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
-      } catch (e) {
-        console.log('[stickersonido] video:', e.message)
-        reply('❌ No pude crear el sticker con sonido. Intenta con otro video.')
-        return false
-      }
-      return true
+  if (sel.tipo === 'video' && !esGif && await tieneSonido(buf)) {
+    try {
+      const r = await enviar(naufra, from, webp, animado, buf, info, 5)
+      if (!r.ok) reply('⚠️ No pude unir el sonido al sticker, así que te los mandé por separado.')
+    } catch (e) {
+      console.log('[stickersonido] video:', e.message)
+      reply('❌ No pude crear el sticker con sonido. Intenta con otro video.')
+      return false
     }
+    return true
   }
   pendientes.set(clave(from, info.key.participant || from), { webp, animado, ts: Date.now() })
   if (sel.tipo === 'video' && !esGif) { reply(`🔇 Ese video no tiene sonido. Envía un *audio o nota de voz* (máx. ${MAX_SEG} s).\n⏳ Tienes 2 minutos.`); return true }
