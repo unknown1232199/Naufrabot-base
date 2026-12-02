@@ -206,7 +206,7 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted, maxSeg = MA
     sticker: webpSonido
   }, uploadOpts)
 
-  stickerMessage.isAnimated = !!animado
+  stickerMessage.isAnimated = true
   stickerMessage.width = dims.w
   stickerMessage.height = dims.h
   stickerMessage.audioMessage = audioMessage
