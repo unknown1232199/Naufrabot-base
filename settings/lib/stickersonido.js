@@ -22,6 +22,7 @@ const ffmpegPath = process.env.FFMPEG_PATH || require('ffmpeg-static') || 'ffmpe
 
 const ESPERA_MS = 2 * 60 * 1000
 const MAX_SEG = 40
+const MAX_STICKER_MS = 5000
 const pendientes = new Map() // `${chat}|${persona}` → { webp, animado, ts }
 
 const _b = {}
@@ -135,13 +136,32 @@ function exifWhatsApp(chunks, soundSha256) {
   head.writeUInt32LE(json.length, 14)
   return Buffer.concat([head, json])
 }
+function limitarDuracionAnimacion(chunks, maxMs = MAX_STICKER_MS) {
+  let total = 0
+  const out = []
+  for (const chunk of chunks) {
+    if (chunk.name !== 'ANMF') {
+      out.push(chunk)
+      continue
+    }
+    if (chunk.data.length < 16 || total >= maxMs) continue
+    const data = Buffer.from(chunk.data)
+    const frameMs = data.readUIntLE(12, 3)
+    const restante = maxMs - total
+    if (frameMs > restante) escribir24(data, 12, restante)
+    out.push({ name: chunk.name, data })
+    total += Math.min(frameMs, restante)
+  }
+  return out
+}
+
 function prepararWebpSonido(webp, soundSha256, durationMs) {
   const chunks = leerChunksWebp(webp)
   const dims = dimensionesWebp(chunks)
   const oldX = chunks.find(c => c.name === 'VP8X')
   const oldFlags = oldX?.data?.[0] || 0
   const hasAnim = chunks.some(c => c.name === 'ANIM') && chunks.some(c => c.name === 'ANMF')
-  let frames = chunks
+  let frames = hasAnim ? limitarDuracionAnimacion(chunks) : chunks
   let anim = hasAnim
   if (!hasAnim) {
     const imageParts = chunks.filter(c => ['ALPH', 'VP8 ', 'VP8L'].includes(c.name))
@@ -149,7 +169,7 @@ function prepararWebpSonido(webp, soundSha256, durationMs) {
     const frameHeader = Buffer.alloc(16)
     escribir24(frameHeader, 0, 0); escribir24(frameHeader, 3, 0)
     escribir24(frameHeader, 6, dims.w - 1); escribir24(frameHeader, 9, dims.h - 1)
-    escribir24(frameHeader, 12, Math.max(100, Math.min(10000, Math.round(durationMs || 1000))))
+    escribir24(frameHeader, 12, Math.max(100, Math.min(10000, Math.round(Math.min(MAX_STICKER_MS, durationMs || 1000)))))
     frameHeader[15] = 0x02
     const frameData = Buffer.concat(imageParts.map(c => chunkWebp(c.name, c.data)))
     const kept = chunks.filter(c => !['VP8X', 'EXIF', 'ALPH', 'VP8 ', 'VP8L'].includes(c.name))
@@ -248,7 +268,7 @@ async function iniciar(ctx) {
 3️⃣ Si es foto, GIF o sticker, luego envía un *audio o nota de voz* (máx. ${MAX_SEG} s)
 
 Y listo: un sticker que suena al tocarlo 🎶`)
-  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > MAX_SEG) return void reply('🎞️ El video debe durar máximo 40 segundos.')
+  if (sel.tipo === 'video' && Number(sel.media.seconds || 0) > MAX_SEG) return void reply('🎞️ El video original puede durar máximo 40 segundos; el sticker se limita a 5 segundos.')
 
   let webp, animado = false, buf
   try {
@@ -259,7 +279,7 @@ Y listo: un sticker que suena al tocarlo 🎶`)
     } else {
       const { writeExifImg, writeExifVid } = require('../../fuction/sticker/exif.js')
       const meta = { packname: botName || 'Bot', author: pushname || '' }
-      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta, MAX_SEG)
+      const ruta = sel.tipo === 'image' ? await writeExifImg(buf, meta) : await writeExifVid(buf, meta, 5)
       webp = fs.readFileSync(ruta)
       try { fs.unlinkSync(ruta) } catch (e) {}
       animado = sel.tipo === 'video'
