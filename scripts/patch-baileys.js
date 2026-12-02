@@ -45,13 +45,22 @@ if (!fs.existsSync(target)) {
 let source = fs.readFileSync(target, 'utf8')
 
 if (source.includes(marker)) {
-  const oldPatch = /let reachableRecipients = \[\.\.\.senderKeyJids\][\s\S]*?participants\.push\(\.\.\.result\.nodes\);?\s*shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity \|\| result\.shouldIncludeDeviceIdentity;\s*participants\.push\(\.\.\.result\.nodes\);/
-  if (oldPatch.test(source)) {
-    source = source.replace(oldPatch, replacement)
+  const firstPush = source.indexOf('participants.push(...result.nodes)')
+  const secondPush = source.indexOf('participants.push(...result.nodes)', firstPush + 1)
+
+  if (firstPush >= 0 && secondPush > firstPush) {
+    const patchStart = source.lastIndexOf('let reachableRecipients = [...senderKeyJids]', firstPush)
+    const patchEnd = secondPush + 'participants.push(...result.nodes)'.length
+    if (patchStart < 0) {
+      console.warn('[patch-baileys] No se pudo localizar el parche anterior; no se modificó.')
+      process.exit(0)
+    }
+    source = source.slice(0, patchStart) + replacement + source.slice(patchEnd)
     fs.writeFileSync(target, source)
     console.log('[patch-baileys] Parche grupal actualizado y corregido (v2).')
     process.exit(0)
   }
+
   console.log('[patch-baileys] El parche grupal ya está aplicado.')
   process.exit(0)
 }
