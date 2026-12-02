@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node index.js",
-    "panel": "node panel/panel.js"
+    "panel": "node panel/panel.js",
+    "postinstall": "node scripts/patch-audio-sticker.js"
   },
   "dependencies": {
     "@adiwajshing/keyed-db": "^0.2.4",
