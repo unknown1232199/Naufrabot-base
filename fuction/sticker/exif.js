@@ -33,7 +33,7 @@ async function imageToWebp (media) {
     return buff
 }
 
-async function videoToWebp (media) {
+async function videoToWebp (media, maxDuration = 40) {
 
     const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.mp4`)
@@ -54,9 +54,11 @@ async function videoToWebp (media) {
                 "-ss",
                 "00:00:00",
                 "-t",
-                "00:00:05",
+                String(maxDuration),
                 "-preset",
                 "default",
+                "-compression_level",
+                "3",
                 "-an",
                 "-vsync",
                 "0"
@@ -92,8 +94,8 @@ async function writeExifImg (media, metadata) {
     }
 }
 
-async function writeExifVid (media, metadata) {
-    let wMedia = await videoToWebp(media)
+async function writeExifVid (media, metadata, maxDuration = 40) {
+    let wMedia = await videoToWebp(media, maxDuration)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     fs.writeFileSync(tmpFileIn, wMedia)
