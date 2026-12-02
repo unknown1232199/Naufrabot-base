@@ -3,35 +3,6 @@ const path = require('path')
 
 const target = path.join(__dirname, '..', 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'Socket', 'messages-send.js')
 const marker = 'retrying sender-key sessions per JID'
-
-if (!fs.existsSync(target)) {
-  console.warn('[patch-baileys] No se encontró messages-send.js; se omite el parche.')
-  process.exit(0)
-}
-
-let source = fs.readFileSync(target, 'utf8')
-
-// Quita la primera versión del parche, que dejaba referencias duplicadas a result.
-if (source.includes(marker)) {
-  const oldPatch = /let reachableRecipients = \[\.\.\.senderKeyJids\][\s\S]*?participants\.push\(\.\.\.result\.nodes\)\s*\}/
-  if (oldPatch.test(source)) source = source.replace(oldPatch, '')
-  else {
-    console.warn('[patch-baileys] Se detectó una variante del parche; no se modificó.')
-    process.exit(0)
-  }
-}
-
-const original = /await assertSessions\(senderKeyJids, false\);\s*const result = await createParticipantNodes\(senderKeyJids, senderKeyMsg, extraAttrs\);\s*shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity \|\| result\.shouldIncludeDeviceIdentity;\s*participants\.push\(\.\.\.result\.nodes\);/
-
-if (!original.test(source)) {
-  if (source.includes(marker)) {
-    console.log('[patch-baileys] El parche de sesiones grupales ya está aplicado.')
-    process.exit(0)
-  }
-  console.warn('[patch-baileys] No coincide la versión instalada de Baileys; no se modificó.')
-  process.exit(0)
-}
-
 const replacement = `let reachableRecipients = [...senderKeyJids]
 try {
   await assertSessions(senderKeyJids, false)
@@ -42,7 +13,7 @@ try {
 
   logger.warn(
     { count: senderKeyJids.length, err: reason },
-    'batch assertSessions failed — retrying sender-key sessions per JID'
+    'retrying sender-key sessions per JID'
   )
 
   reachableRecipients = []
@@ -65,6 +36,32 @@ if (reachableRecipients.length) {
 }
 shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity || result.shouldIncludeDeviceIdentity
 participants.push(...result.nodes);`
+
+if (!fs.existsSync(target)) {
+  console.warn('[patch-baileys] No se encontró messages-send.js; se omite el parche.')
+  process.exit(0)
+}
+
+let source = fs.readFileSync(target, 'utf8')
+
+if (source.includes(marker)) {
+  const oldPatch = /let reachableRecipients = \[\.\.\.senderKeyJids\][\s\S]*?participants\.push\(\.\.\.result\.nodes\);?\s*shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity \|\| result\.shouldIncludeDeviceIdentity;\s*participants\.push\(\.\.\.result\.nodes\);/
+  if (oldPatch.test(source)) {
+    source = source.replace(oldPatch, replacement)
+    fs.writeFileSync(target, source)
+    console.log('[patch-baileys] Parche grupal actualizado y corregido (v2).')
+    process.exit(0)
+  }
+  console.log('[patch-baileys] El parche grupal ya está aplicado.')
+  process.exit(0)
+}
+
+const original = /await assertSessions\(senderKeyJids, false\);\s*const result = await createParticipantNodes\(senderKeyJids, senderKeyMsg, extraAttrs\);\s*shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity \|\| result\.shouldIncludeDeviceIdentity;\s*participants\.push\(\.\.\.result\.nodes\);/
+
+if (!original.test(source)) {
+  console.warn('[patch-baileys] No coincide la versión instalada de Baileys; no se modificó.')
+  process.exit(0)
+}
 
 source = source.replace(original, replacement)
 fs.writeFileSync(target, source)
