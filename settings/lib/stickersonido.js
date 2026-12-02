@@ -58,18 +58,34 @@ async function tieneSonido(buffer) {
 
 async function aOpus(buffer, maxSeg = MAX_SEG) {
   const id = crypto.randomBytes(6).toString('hex')
-  const entrada = path.join(os.tmpdir(), id + '.in'), salida = path.join(os.tmpdir(), id + '.ogg')
+  const entrada = path.join(os.tmpdir(), id + '.in')
+  const intermedio = path.join(os.tmpdir(), id + '.step1.ogg')
+  const salida = path.join(os.tmpdir(), id + '.ogg')
   fs.writeFileSync(entrada, buffer)
   try {
-    await ffmpeg(['-y', '-hide_banner', '-loglevel', 'error', '-i', entrada, '-vn', '-map', '0:a:0', '-t', String(maxSeg), '-ar', '48000', '-ac', '1', '-c:a', 'libopus', '-b:a', '32k', '-vbr', 'on', '-application', 'voip', '-f', 'ogg', salida])
+    // Compatibilidad WhatsApp: codificar primero estéreo 64k y luego mono 32k.
+    await ffmpeg([
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', entrada, '-vn', '-t', String(maxSeg),
+      '-c:a', 'libopus', '-b:a', '64k',
+      '-f', 'ogg', intermedio
+    ])
+    await ffmpeg([
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', intermedio, '-ac', '1',
+      '-c:a', 'libopus', '-b:a', '32k',
+      '-vbr', 'on', '-application', 'voip',
+      '-f', 'ogg', salida
+    ])
     const ogg = fs.readFileSync(salida)
     const seg = Math.max(1, Math.min(maxSeg, await duracion(salida)))
     const soundSha256 = crypto.createHash('sha256').update(ogg).digest('base64')
     if (ogg.subarray(0, 4).toString() !== 'OggS') throw new Error('FFmpeg no generó un OGG válido')
     return { ogg, seg, soundSha256 }
   } finally {
-    try { fs.unlinkSync(entrada) } catch (e) {}
-    try { fs.unlinkSync(salida) } catch (e) {}
+    for (const file of [entrada, intermedio, salida]) {
+      try { fs.unlinkSync(file) } catch (e) {}
+    }
   }
 }
 
