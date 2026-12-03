@@ -3379,8 +3379,8 @@ break;
 case 'ttdsticker':
 case 'tsticker': {
   if (!isReg) return enviar(respuesta.registro)
-  if (!q) return enviar(`🎬 Envía un enlace de TikTok.\\n\\nEjemplo: ${prefixo}TTDsticker https://www.tiktok.com/@usuario/video/...`)
-  if (!/^https?:\\/\\/(?:www\\.|vm\\.|vt\\.)?tiktok\\.com\\//i.test(q.trim())) {
+  if (!q) return enviar('🎬 Envía un enlace de TikTok.\n\nEjemplo: ' + prefixo + 'TTDsticker https://www.tiktok.com/@usuario/video/...')
+  if (!/^https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\//i.test(q.trim())) {
     return enviar('❌ El enlace no parece ser de TikTok.')
   }
 
