@@ -37,6 +37,7 @@ async function imageToWebp (media) {
 
 async function videoToWebp (media, maxDuration = 5) {
     const limit = Math.max(0.1, Math.min(5, Number(maxDuration) || 5))
+    const maxStickerBytes = 480 * 1024
     const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.mp4`)
 
@@ -45,7 +46,7 @@ async function videoToWebp (media, maxDuration = 5) {
     try {
         const duration = await new Promise((resolve, reject) => {
             execFile(ffmpegPath, ['-hide_banner', '-i', tmpFileIn, '-t', '0', '-f', 'null', '-'], { timeout: 30000 }, (error, stdout, stderr) => {
-                const match = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(stderr || ''))
+                const match = /Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)/.exec(String(stderr || ''))
                 if (!match) return reject(error || new Error('No se pudo detectar la duración del video'))
                 resolve(Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]))
             })
@@ -54,33 +55,39 @@ async function videoToWebp (media, maxDuration = 5) {
 
         const speed = duration > limit ? limit / duration : 1
         const speedFilter = speed < 1 ? `setpts=PTS*${speed.toFixed(8)},` : ''
-        // Keep the source dimensions and 15 FPS; avoid palettegen's extra frame buffers.
-        const videoFilter = speedFilter + "setsar=1,fps=15,format=yuva420p"
+        // WhatsApp animated stickers require a 512x512 canvas; keep 15 FPS and fit without cropping.
+        const videoFilter = speedFilter + "scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1,fps=15,format=yuva420p"
 
-        await new Promise((resolve, reject) => {
-            ff(tmpFileIn)
-                .inputOptions(["-threads", "1"])
-                .on("error", reject)
-                .on("end", () => resolve(true))
-                .addOutputOptions([
-                    "-vcodec", "libwebp",
-                    "-vf", videoFilter,
-                    "-loop", "0",
-                    "-t", String(limit),
-                    "-preset", "picture",
-                    "-quality", "55",
-                    "-compression_level", "2",
-                    "-an",
-                    "-vsync", "0",
-                    "-threads", "1",
-                    "-filter_threads", "1",
-                    "-filter_complex_threads", "1"
-                ])
-                .toFormat("webp")
-                .save(tmpFileOut)
-        })
+        // Retry with lower quality only when needed to stay below WhatsApp's sticker size limit.
+        for (const quality of [65, 55, 45, 35, 25, 15]) {
+            await new Promise((resolve, reject) => {
+                ff(tmpFileIn)
+                    .inputOptions(["-threads", "1"])
+                    .on("error", reject)
+                    .on("end", () => resolve(true))
+                    .addOutputOptions([
+                        "-vcodec", "libwebp",
+                        "-vf", videoFilter,
+                        "-loop", "0",
+                        "-t", String(limit),
+                        "-preset", "default",
+                        "-quality", String(quality),
+                        "-compression_level", "4",
+                        "-an",
+                        "-vsync", "0",
+                        "-threads", "1",
+                        "-filter_threads", "1",
+                        "-filter_complex_threads", "1"
+                    ])
+                    .toFormat("webp")
+                    .save(tmpFileOut)
+            })
 
-        return fs.readFileSync(tmpFileOut)
+            const sticker = fs.readFileSync(tmpFileOut)
+            if (sticker.length <= maxStickerBytes) return sticker
+        }
+
+        throw new Error('El sticker supera los 500 KB incluso con compresión máxima')
     } finally {
         for (const file of [tmpFileOut, tmpFileIn]) {
             try { fs.unlinkSync(file) } catch (e) {}
