@@ -976,7 +976,11 @@ También puedes usar ${prefixo}Tsticker.`);
       await Naufra.sendMessage(from, { sticker: stickerBuffer }, { quoted: info });
     } catch (e) {
       console.error('[tiktok-sticker]', e?.stack || e);
-      await enviar('❌ No pude convertir ese TikTok en sticker. Prueba con otro enlace.');
+      if (/No encuentro yt-dlp/i.test(String(e?.message || ''))) {
+        await enviar('⚠️ Falta instalar yt-dlp en el servidor. En la consola de Wispbyte ejecuta:\npython3 -m pip install --user -U yt-dlp\nDespués reinicia NaufraBot.');
+      } else {
+        await enviar('❌ No pude convertir ese TikTok en sticker. Prueba con otro enlace.');
+      }
     } finally {
       if (stickerPath) {
         try { fs.unlinkSync(stickerPath); } catch (_) {}
