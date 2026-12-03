@@ -82,20 +82,11 @@ const { sendVideoAsSticker2, sendImageAsSticker2 } = require('./fuction/sticker/
  //Grupos js
 const { MoneyOfSender, addkoin, delkoin, AddReg, checkOfReg , addLevel, addXp,levelOfsender , xpOfsender ,checkOfRegM ,addkoinM , delkoinM , MoneyOfM,Rxp, addRxp ,addRep , delRep , repUser  } = require('./settings/Grupo/Js/reg.js')
      
-           // GAMES
-const  { addClaim , checkClaim , timeClaim ,expiredClaim } = require('./Games/Js/claim.js')
-const { checkCasino,checkAttp,checkEmoji,checkEve, addClaimTraga, checkClaimTraga, timeClaimTraga, checkRuleta,checkMinar,addCasino,addAttp,addEmoji,addEve,addRuleta ,addMinar,expiredCasino,expiredMinar,expiredAttp,expiredEmoji,expiredEve,expiredRuleta,timeAttp,timeEmoji,timeEve,timeRuleta,timeMinar,timeCasino,expiredDayli,JsonDayli,addDayli,timeDayli,checkDayli,checkPescar,timePescar,addPescar,expiredPescar}
- = require('./Games/Js/mining.js')
 
-      
     // Menu bot js
 const Menu = require ('./settings/Bot/Js/menu.js')
 
-// 🎮 Juegos temáticos: Remielle Dan (Zenless Zone Zero) y Dandy's World
-//    Todo está en Games/Js/temas.js, zzz.js, dandy.js y Games/Data/
-const Temas = require('./Games/Js/temas.js')
-
- //configurar ggrupos
+//configurar ggrupos
 // 👋 Bienvenidas y despedidas (V6: ahora separadas, ver settings/Grupo/Js/bienvenidas.js)
 const Bienvenidas = require('./settings/Grupo/Js/bienvenidas.js')
 // ☁️ Sube imágenes a internet para mandarlas a la API (hd, removebg...)
@@ -106,10 +97,7 @@ const Antipv = JSON.parse(fs.readFileSync('./settings/Grupo/Json/chat.json'))
 const registro = JSON.parse(fs.readFileSync('./settings/Grupo/Json/registros.json')) 
 // 🔇 Lista de usuarios silenciados por grupo (comando .mute / .desmute)
 const muted = JSON.parse(fs.readFileSync('./settings/Grupo/Json/muted.json'))
-const Exportion = JSON.parse(fs.readFileSync('./Games/Json/exportion.json'))
-const Exportion1 = JSON.parse(fs.readFileSync('./Games/Json/exportion1.json'))
-const Cuestions = JSON.parse(fs.readFileSync('./Games/Json/cuestions.json'))
-              
+
    // 𝚃𝙸𝙼𝙴
 const moment = require("moment-timezone") 
 const time = moment.tz('America/Lima').format('DD/MM HH:mm:ss')
@@ -820,14 +808,6 @@ color(' HORA :','lime'),color(hora,'cyan'),'\n',
 color(' DATOS :','lime'),color(data,'cyan'),'\n',color(' ╚─━━━━━━━━━ '),color ('【✔】 ','red'), '━━━━━━━━━─╝')
    
   
-   expiredClaim();
- expiredMinar()
-expiredAttp()
-expiredEmoji()
-expiredEve()
-expiredDayli()
-expiredPescar()
-expiredRuleta()
 //ban grupo
 // En un grupo baneado el bot no responde... salvo al dueño para que pueda usar /unbangp
 if(isBanGp && !(isOwner && comando === 'unbangp')) {
@@ -3386,7 +3366,6 @@ break;
 
 case 'ttdsticker':
 case 'tsticker': {
-  if (!isReg) return enviar(respuesta.registro)
   if (!q) return enviar('🎬 Envía un enlace de TikTok.\n\nEjemplo: ' + prefixo + 'TTDsticker https://www.tiktok.com/@usuario/video/...')
   let parsedTikTokUrl = null
   try {
