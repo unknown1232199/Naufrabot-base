@@ -46,7 +46,7 @@ async function videoToWebp (media, maxDuration = 5) {
     try {
         const duration = await new Promise((resolve, reject) => {
             execFile(ffmpegPath, ['-hide_banner', '-i', tmpFileIn, '-t', '0', '-f', 'null', '-'], { timeout: 30000 }, (error, stdout, stderr) => {
-                const match = /Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)/.exec(String(stderr || ''))
+                const match = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(stderr || ''))
                 if (!match) return reject(error || new Error('No se pudo detectar la duración del video'))
                 resolve(Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]))
             })
