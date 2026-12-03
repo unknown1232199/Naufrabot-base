@@ -190,6 +190,8 @@ function programarReconexion(motivo = 'conexión cerrada') {
 // Registrar fallos asíncronos para que no se conviertan en apagados silenciosos.
 process.on('unhandledRejection', reason => {
   console.error(chalk.red('❌ Promesa rechazada sin manejar:'), reason?.stack || reason);
+  try { global.__naufraSock?.ws?.close(); } catch (e) {}
+  programarReconexion('promesa rechazada sin manejar: ' + (reason?.message || String(reason)));
 });
 process.on('uncaughtException', error => {
   console.error(chalk.red('❌ Excepción no controlada:'), error?.stack || error);
@@ -261,7 +263,8 @@ async function startProo() {
     msgRetryCounterCache,
     syncFullHistory: false,
   });
-  // Guardar la sesión desde el primer evento, incluso durante el emparejamiento.
+  // Mantener una referencia al socket desde el inicio para poder recuperarlo ante fallos.
+  global.__naufraSock = Naufra;
   Naufra.ev.on("creds.update", saveCreds);
 
   // 🔄 Monitorear la conexión desde el inicio para registrar cierres reales.
@@ -296,6 +299,10 @@ async function startProo() {
         programarReconexion(`código ${reason ?? 'N/D'}: ${mensaje}`);
       }
     } else if (connection === "open") {
+      if (reconexionTimer) {
+        clearTimeout(reconexionTimer);
+        reconexionTimer = null;
+      }
       intentosReconexion = 0;
       await saveCreds().catch(e => console.log(chalk.red("❌ No se pudieron guardar las credenciales:"), e.message));
       console.log(chalk.greenBright("✅ Conectado exitosamente · sesión guardada"));
@@ -363,8 +370,7 @@ async function startProo() {
 
 
 
-  // Guardar credenciales cuando se actualicen
-  global.__naufraSock = Naufra   // para los avisos del panel
+  // El socket ya quedó registrado desde su creación.
 
 
 
