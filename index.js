@@ -70,27 +70,13 @@ const banner = cfonts.render("Naufra| Bot| Base", {
   gradient: ["green","blue"]
 })
       // FUNCIONES DESCARGA 
-const { fetchJson , getBuffer ,fetchBuffer } = require('./fuction/download/gets.js')
 
-
-const {getExtension, getRandom } =require('./fuction/settings/fuctions.js')
-
- //Stickers
-const { sendVideoAsSticker, sendImageAsSticker } = require('./fuction/sticker/rename.js');
-const { sendVideoAsSticker2, sendImageAsSticker2 } = require('./fuction/sticker/rename2.js');
  
  //Grupos js
 const { MoneyOfSender, addkoin, delkoin, AddReg, checkOfReg , addLevel, addXp,levelOfsender , xpOfsender ,checkOfRegM ,addkoinM , delkoinM , MoneyOfM,Rxp, addRxp ,addRep , delRep , repUser  } = require('./settings/Grupo/Js/reg.js')
      
 
-    // Menu bot js
-const Menu = require ('./settings/Bot/Js/menu.js')
-
-//configurar ggrupos
-// 👋 Bienvenidas y despedidas (V6: ahora separadas, ver settings/Grupo/Js/bienvenidas.js)
-const Bienvenidas = require('./settings/Grupo/Js/bienvenidas.js')
-// ☁️ Sube imágenes a internet para mandarlas a la API (hd, removebg...)
-const { subirImagen } = require('./fuction/settings/subirImagen.js')
+    // Este bot no carga menús genéricos, stickers sin sonido ni módulos de bienvenida.
 const antilink = JSON.parse(fs.readFileSync('./settings/Grupo/Json/antilink.json'))
 let bngp = JSON.parse(fs.readFileSync('./settings/Grupo/Json/grupo.json'))
 const Antipv = JSON.parse(fs.readFileSync('./settings/Grupo/Json/chat.json'))
@@ -380,15 +366,8 @@ async function startProo() {
 // ══════════════════════════════════════════════════════════
 // 👋 EVENTOS DE GRUPO — BIENVENIDA Y DESPEDIDA
 // ══════════════════════════════════════════════════════════
-Naufra.ev.on("group-participants.update", async (anu) => {
-  // Alguien entró / salió / cambió de admin: borramos la caché para tener datos frescos
-  const metadataVieja = cacheGet(anu.id)
-  groupCache.delete(anu.id)
-  try {
-    await Bienvenidas.manejarEvento(Naufra, anu, metadataVieja)
-  } catch (e) {
-    console.log('Error: %s', color(String(e), "red"))
-  }
+Naufra.ev.on("group-participants.update", (anu) => {
+  if (anu?.id) groupCache.delete(anu.id)
 })
 
 // Si cambian nombre, descripción o ajustes del grupo, también se refresca la caché
