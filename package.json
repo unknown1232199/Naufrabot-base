@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node index.js",
     "panel": "node panel/panel.js",
-    "postinstall": "node scripts/patch-audio-sticker.js"
+    "postinstall": "node scripts/patch-audio-sticker.js && node scripts/install-yt-dlp.js"
   },
   "dependencies": {
     "@adiwajshing/keyed-db": "^0.2.4",
