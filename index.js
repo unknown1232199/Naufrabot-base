@@ -954,15 +954,22 @@ También puedes usar ${prefixo}Tsticker.`);
     }
 
     let stickerPath = null;
+    let etapaTikTok = 'inicio';
+    const inicioTikTok = Date.now();
     try {
-      await enviar('📥 Descargando el video de TikTok y convirtiéndolo en sticker...');
+      console.log('[tiktok-sticker] Inicio de descarga:', q.trim());
+      await enviar('📥 Descargando el video de TikTok...');
+      etapaTikTok = 'descarga';
       const { descargarTikTok } = require('./fuction/download/tiktok.js');
       const videoBuffer = await descargarTikTok(q.trim(), {
         maxBytes: 40 * 1024 * 1024,
         timeout: 120000
       });
       if (!videoBuffer.length) throw new Error('La descarga llegó vacía');
+      console.log('[tiktok-sticker] Descarga completada:', videoBuffer.length, 'bytes en', Date.now() - inicioTikTok, 'ms');
 
+      etapaTikTok = 'conversión';
+      await enviar('✅ Video descargado. 🎞️ Ahora estoy convirtiéndolo en sticker...');
       const { writeExifVid } = require('./fuction/sticker/exif.js');
       stickerPath = await writeExifVid(videoBuffer, {
         packname: Bot || 'NaufraBot',
@@ -972,14 +979,19 @@ También puedes usar ${prefixo}Tsticker.`);
       if (!stickerPath || !fs.existsSync(stickerPath)) throw new Error('No se pudo generar el WebP');
       const stickerBuffer = fs.readFileSync(stickerPath);
       if (!stickerBuffer.length) throw new Error('El sticker generado está vacío');
+      console.log('[tiktok-sticker] Conversión completada:', stickerBuffer.length, 'bytes en', Date.now() - inicioTikTok, 'ms');
 
+      etapaTikTok = 'envío';
+      await enviar('📤 Sticker listo. Enviándolo...');
       await Naufra.sendMessage(from, { sticker: stickerBuffer }, { quoted: info });
+      console.log('[tiktok-sticker] Envío completado en', Date.now() - inicioTikTok, 'ms');
     } catch (e) {
-      console.error('[tiktok-sticker]', e?.stack || e);
-      if (/No encuentro yt-dlp/i.test(String(e?.message || ''))) {
-        await enviar('⚠️ Falta instalar yt-dlp en el servidor. En la consola de Wispbyte ejecuta:\npython3 -m pip install --user -U yt-dlp\nDespués reinicia NaufraBot.');
+      console.error('[tiktok-sticker] Falló en etapa:', etapaTikTok, e?.stack || e);
+      const detalle = String(e?.message || e || 'Error desconocido').replace(/\\s+/g, ' ').slice(0, 220);
+      if (/No encuentro yt-dlp/i.test(detalle)) {
+        await enviar('⚠️ No encuentro yt-dlp en el servidor. Revisá la instalación de NaufraBot.');
       } else {
-        await enviar('❌ No pude convertir ese TikTok en sticker. Prueba con otro enlace.');
+        await enviar('❌ Falló en la etapa de ' + etapaTikTok + ': ' + detalle);
       }
     } finally {
       if (stickerPath) {
