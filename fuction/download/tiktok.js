@@ -2,9 +2,10 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
-const { execFile } = require('child_process')
+const { execFile, spawnSync } = require('child_process')
 
 const MAX_BYTES_DEFAULT = 40 * 1024 * 1024
+let instalacionIntentada = false
 
 function ejecutar(comando, args, timeout) {
   return new Promise((resolve, reject) => {
@@ -21,6 +22,41 @@ function ejecutar(comando, args, timeout) {
       resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') })
     })
   })
+}
+
+function instalarYtDlp() {
+  if (instalacionIntentada) return false
+  instalacionIntentada = true
+
+  const interpretes = ['python3', 'python']
+  const variantes = [
+    ['-m', 'pip', 'install', '--user', '--upgrade', '--disable-pip-version-check', 'yt-dlp'],
+    ['-m', 'pip', 'install', '--user', '--break-system-packages', '--upgrade', '--disable-pip-version-check', 'yt-dlp']
+  ]
+
+  for (const python of interpretes) {
+    for (const args of variantes) {
+      const result = spawnSync(python, args, {
+        encoding: 'utf8',
+        timeout: 180000,
+        windowsHide: true
+      })
+      if (result.error || result.status !== 0) continue
+
+      const check = spawnSync(python, ['-c', 'import yt_dlp'], {
+        encoding: 'utf8',
+        timeout: 15000,
+        windowsHide: true
+      })
+      if (!check.error && check.status === 0) {
+        console.log('[yt-dlp] Instalación automática completada mediante ' + python)
+        return true
+      }
+    }
+  }
+
+  console.warn('[yt-dlp] No se pudo completar la instalación automática.')
+  return false
 }
 
 async function ejecutarYtDlp(url, output, timeout) {
@@ -44,22 +80,33 @@ async function ejecutarYtDlp(url, output, timeout) {
     { command: 'python3', args: ['-m', 'yt_dlp', ...args] },
     { command: 'python', args: ['-m', 'yt_dlp', ...args] }
   ]
-  let ultimoError
 
-  for (const intento of intentos) {
-    try {
-      await ejecutar(intento.command, intento.args, timeout)
-      return
-    } catch (error) {
-      ultimoError = error
-      const detalle = String(error.stderr || error.message || '')
-      const noDisponible = error.code === 'ENOENT' ||
-        /No module named yt_dlp|No module named 'yt_dlp'|can't open file/i.test(detalle)
-      if (!noDisponible) throw new Error(detalle.trim().slice(-1200) || error.message)
+  async function probar() {
+    let ultimoError
+    for (const intento of intentos) {
+      try {
+        await ejecutar(intento.command, intento.args, timeout)
+        return
+      } catch (error) {
+        ultimoError = error
+        const detalle = String(error.stderr || error.message || '')
+        const noDisponible = error.code === 'ENOENT' ||
+          /No module named yt_dlp|No module named 'yt_dlp'|can't open file/i.test(detalle)
+        if (!noDisponible) throw new Error(detalle.trim().slice(-1200) || error.message)
+      }
     }
+    return ultimoError
   }
 
-  throw new Error('No encuentro yt-dlp. Ejecuta: python3 -m pip install --user -U yt-dlp. Detalle: ' + (ultimoError?.message || 'comando no disponible'))
+  let error = await probar()
+  if (!error) return
+
+  if (instalarYtDlp()) {
+    error = await probar()
+    if (!error) return
+  }
+
+  throw new Error('No encuentro yt-dlp y no se pudo instalar automáticamente. Detalle: ' + (error?.message || 'comando no disponible'))
 }
 
 async function descargarTikTok(url, options = {}) {
