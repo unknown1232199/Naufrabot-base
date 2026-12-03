@@ -3388,7 +3388,12 @@ case 'ttdsticker':
 case 'tsticker': {
   if (!isReg) return enviar(respuesta.registro)
   if (!q) return enviar('🎬 Envía un enlace de TikTok.\n\nEjemplo: ' + prefixo + 'TTDsticker https://www.tiktok.com/@usuario/video/...')
-  if (!/^https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\//i.test(q.trim())) {
+  let parsedTikTokUrl = null
+  try {
+    parsedTikTokUrl = new URL(q.trim())
+  } catch (_) {}
+
+  if (!parsedTikTokUrl || !['http:', 'https:'].includes(parsedTikTokUrl.protocol) || !(parsedTikTokUrl.hostname === 'tiktok.com' || parsedTikTokUrl.hostname.endsWith('.tiktok.com'))) {
     return enviar('❌ El enlace no parece ser de TikTok.')
   }
 
