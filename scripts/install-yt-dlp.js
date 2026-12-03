@@ -1,27 +1,44 @@
 const { spawnSync } = require('child_process')
 
-function intentar(command, args) {
-  const result = spawnSync(command, args, { stdio: 'inherit', timeout: 180000 })
+const interpretes = ['python3', 'python']
+const variantes = [
+  ['-m', 'pip', 'install', '--user', '--upgrade', '--disable-pip-version-check', 'yt-dlp'],
+  ['-m', 'pip', 'install', '--user', '--break-system-packages', '--upgrade', '--disable-pip-version-check', 'yt-dlp']
+]
+
+function ejecutar(command, args) {
+  return spawnSync(command, args, {
+    encoding: 'utf8',
+    timeout: 180000,
+    windowsHide: true
+  })
+}
+
+function moduloDisponible(python) {
+  const result = ejecutar(python, ['-c', 'import yt_dlp'])
   return !result.error && result.status === 0
 }
 
 function main() {
-  const interpretes = ['python3', 'python']
-  const variantes = [
-    ['-m', 'pip', 'install', '--user', '--upgrade', '--disable-pip-version-check', 'yt-dlp'],
-    ['-m', 'pip', 'install', '--user', '--break-system-packages', '--upgrade', '--disable-pip-version-check', 'yt-dlp']
-  ]
-
   for (const python of interpretes) {
+    if (moduloDisponible(python)) {
+      console.log('[yt-dlp] Disponible mediante ' + python)
+      return true
+    }
+
     for (const args of variantes) {
-      if (intentar(python, args)) {
-        console.log('[yt-dlp] Instalación lista mediante ' + python)
-        return
+      const result = ejecutar(python, args)
+      if (!result.error && result.status === 0 && moduloDisponible(python)) {
+        console.log('[yt-dlp] Instalado correctamente mediante ' + python)
+        return true
       }
     }
   }
 
-  console.warn('[yt-dlp] No se pudo instalar automáticamente. Instálalo en la consola del servidor con: python3 -m pip install --user -U yt-dlp')
+  console.warn('[yt-dlp] No se pudo instalar automáticamente. Se volverá a intentar cuando se solicite una descarga.')
+  return false
 }
 
-main()
+if (require.main === module) main()
+
+module.exports = { main }
