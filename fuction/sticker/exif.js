@@ -4,6 +4,8 @@ const Crypto = require("crypto")
 const ff = require('fluent-ffmpeg')
 const webp = require("node-webpmux")
 const path = require("path")
+const { execFile } = require('child_process')
+const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg'
 
 
 async function imageToWebp (media) {
@@ -33,44 +35,53 @@ async function imageToWebp (media) {
     return buff
 }
 
-async function videoToWebp (media, maxDuration = 40) {
-
+async function videoToWebp (media, maxDuration = 5) {
+    const limit = Math.max(0.1, Math.min(5, Number(maxDuration) || 5))
     const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.mp4`)
 
     fs.writeFileSync(tmpFileIn, media)
 
-    await new Promise((resolve, reject) => {
-        ff(tmpFileIn)
-            .on("error", reject)
-            .on("end", () => resolve(true))
-            .addOutputOptions([
-                "-vcodec",
-                "libwebp",
-                "-vf",
-                "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15, pad=320:320:-1:-1:color=white@0.0, split [a][b]; [a] palettegen=reserve_transparent=on:transparency_color=ffffff [p]; [b][p] paletteuse",
-                "-loop",
-                "0",
-                "-ss",
-                "00:00:00",
-                "-t",
-                String(maxDuration),
-                "-preset",
-                "default",
-                "-compression_level",
-                "3",
-                "-an",
-                "-vsync",
-                "0"
-            ])
-            .toFormat("webp")
-            .save(tmpFileOut)
-    })
+    try {
+        const duration = await new Promise((resolve, reject) => {
+            execFile(ffmpegPath, ['-hide_banner', '-i', tmpFileIn, '-t', '0', '-f', 'null', '-'], { timeout: 30000 }, (error, stdout, stderr) => {
+                const match = /Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)/.exec(String(stderr || ''))
+                if (!match) return reject(error || new Error('No se pudo detectar la duración del video'))
+                resolve(Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]))
+            })
+        })
+        if (!Number.isFinite(duration) || duration <= 0) throw new Error('Duración de video inválida')
 
-    const buff = fs.readFileSync(tmpFileOut)
-    fs.unlinkSync(tmpFileOut)
-    fs.unlinkSync(tmpFileIn)
-    return buff
+        const speed = duration > limit ? limit / duration : 1
+        const speedFilter = speed < 1 ? `setpts=PTS*${speed.toFixed(8)},` : ''
+        const videoFilter = speedFilter + "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15,pad=320:320:-1:-1:color=white@0.0,split[a][b];[a]palettegen=reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse"
+
+        await new Promise((resolve, reject) => {
+            ff(tmpFileIn)
+                .on("error", reject)
+                .on("end", () => resolve(true))
+                .addOutputOptions([
+                    "-vcodec", "libwebp",
+                    "-vf", videoFilter,
+                    "-loop", "0",
+                    "-t", String(limit),
+                    "-preset", "default",
+                    "-compression_level", "3",
+                    "-an",
+                    "-vsync", "0",
+                    "-threads", "1",
+                    "-filter_threads", "1"
+                ])
+                .toFormat("webp")
+                .save(tmpFileOut)
+        })
+
+        return fs.readFileSync(tmpFileOut)
+    } finally {
+        for (const file of [tmpFileOut, tmpFileIn]) {
+            try { fs.unlinkSync(file) } catch (e) {}
+        }
+    }
 }
 
 async function writeExifImg (media, metadata) {
@@ -94,7 +105,7 @@ async function writeExifImg (media, metadata) {
     }
 }
 
-async function writeExifVid (media, metadata, maxDuration = 40) {
+async function writeExifVid (media, metadata, maxDuration = 5) {
     let wMedia = await videoToWebp(media, maxDuration)
     const tmpFileIn = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
     const tmpFileOut = path.join(tmpdir(), `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`)
