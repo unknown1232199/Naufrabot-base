@@ -56,7 +56,6 @@ const speed = require("performance-now");
 const mimetype = require('mime-types')
 const { exec, spawn, execSync } = require("child_process")
 let phoneNumber = "5199999999"; // cambiar número
-const axios = require("axios")
  const ffmpeg = require('fluent-ffmpeg')
  
  //color
@@ -102,12 +101,8 @@ if (horap >= '01' && horap <= '05') {
 
 
  //Configuraciones 
-var { creador, owner, Bot, prefijo, JpgBot, NAUFRA_KEY } = require("./settings/settings.json");
-// 🔑 ¿El dueño ya puso su clave de api.naufrabot.com en settings.json?
-const tieneApiKey = () => !!NAUFRA_KEY && !/coloca|aqu[ií]|tu clave/i.test(NAUFRA_KEY) && NAUFRA_KEY.trim().length > 3        
-let prefixo = prefijo;
-
-const APINAUFRA = 'https://api.naufrabot.com'
+var { creador, owner, Bot, prefijo, JpgBot } = require("./settings/settings.json");
+let prefixo = prefijo
 
 
 
@@ -420,7 +415,7 @@ Naufra.ev.on('messages.upsert', async m => {
  body = typeof body === 'string' ? body.trim() : ''
  if (!body.startsWith(prefixo)) return
  const _comandoEntrada = body.slice(prefixo.length).trim().split(/\s+/, 1)[0].toLowerCase()
- if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'ttdsticker', 'tsticker'].includes(_comandoEntrada)) return
+ if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'ttdsticker', 'tsticker', 'menu', 'help', 'bantuan'].includes(_comandoEntrada)) return
 
 
 const budy = (type === 'conversation') ? info.message.conversation : (type === 'extendedTextMessage') ? info.message.extendedTextMessage.text : ''
@@ -879,19 +874,7 @@ if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'ttd
 if (isModoAdmin && !isGroupAdmins && !isOwner) return;
 if (!botActivo && !isOwner) return
 
-// 🔑 COMANDOS QUE USAN LA API OFICIAL (api.naufrabot.com)
-// Si el dueño todavía no puso su NAUFRA_KEY en settings.json, en vez de dar
-// un error raro, el bot explica cómo conseguir la clave.
-const comandosConApi = ['ttdsticker', 'tsticker'];
-if (comandosConApi.includes(comando) && !tieneApiKey()) {
-  return enviar(`🔑 *Este comando necesita la API oficial de NaufraBot*
-
-El dueño del bot todavía no colocó su *API Key*.
-👑 Dueño: escribe *${prefixo}setclave TU_CLAVE* (o ponla en settings/settings.json, campo NAUFRA_KEY).
-
-🌐 Consigue tu clave aquí: https://api.naufrabot.com
-📚 Escribe *${prefixo}comprarapi* para ver los pasos.`)
-}
+// TikTok se descarga localmente con yt-dlp; no requiere API Key externa.
 
 switch (comando) {
   case 'menu':
@@ -973,24 +956,12 @@ También puedes usar ${prefixo}Tsticker.`);
     let stickerPath = null;
     try {
       await enviar('📥 Descargando el video de TikTok y convirtiéndolo en sticker...');
-      const videoURL = `${APINAUFRA}/tiktok?apikey=${encodeURIComponent(NAUFRA_KEY)}&url=${encodeURIComponent(q.trim())}`;
-      const response = await axios.get(videoURL, {
-        responseType: 'arraybuffer',
-        timeout: 90000,
-        maxContentLength: 40 * 1024 * 1024,
-        maxBodyLength: 40 * 1024 * 1024,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
-        }
+      const { descargarTikTok } = require('./fuction/download/tiktok.js');
+      const videoBuffer = await descargarTikTok(q.trim(), {
+        maxBytes: 40 * 1024 * 1024,
+        timeout: 120000
       });
-
-      const videoBuffer = Buffer.from(response.data || []);
-      const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
       if (!videoBuffer.length) throw new Error('La descarga llegó vacía');
-      if (videoBuffer.length > 40 * 1024 * 1024) throw new Error('El video supera el límite de 40 MB');
-      if (contentType.includes('json') || (!contentType.includes('video/') && videoBuffer.subarray(4, 8).toString() !== 'ftyp')) {
-        throw new Error('La API no devolvió un archivo de video válido');
-      }
 
       const { writeExifVid } = require('./fuction/sticker/exif.js');
       stickerPath = await writeExifVid(videoBuffer, {
