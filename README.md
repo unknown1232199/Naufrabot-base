@@ -56,7 +56,11 @@ En el primer inicio, introduce el número de WhatsApp para recibir el código de
 
 Edita `settings/settings.json` para configurar el nombre del bot, prefijo, dueño y `NAUFRA_KEY`.
 
-El parche de WAProto para stickers con sonido se aplica automáticamente durante `npm install` mediante `scripts/patch-audio-sticker.js`.
+El parche de WAProto para stickers con sonido y la instalación de yt-dlp se intentan automáticamente durante `npm install`.
+
+## Ayuda en WhatsApp
+
+Usa `/help` o `/menu` para ver los comandos disponibles.
 
 ## Reconexión
 
