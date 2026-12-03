@@ -183,19 +183,13 @@ let cachedWaVersion = null;
 let cachedWaVersionAt = 0;
 let numeroVinculacion = process.env.NAUFRA_NUMERO || null;
 const VERSION_CACHE_TTL = 30 * 60 * 1000;
-const MAX_REINTENTOS_CONEXION = 5;
-
-// Reintentos espaciados: evita ciclos rápidos y consumo innecesario de CPU.
+// Reintentos ilimitados con espera creciente y tope de 5 minutos.
 function programarReconexion(motivo = 'conexión cerrada') {
   if (reconexionTimer) return;
-  if (intentosReconexion >= MAX_REINTENTOS_CONEXION) {
-    console.log(chalk.red('🛑 Se alcanzó el límite de reintentos. El bot queda en espera; reinícialo manualmente cuando WhatsApp esté disponible.'));
-    avisarPanel({ tipo: 'error', mensaje: 'Reintentos agotados: ' + motivo });
-    return;
-  }
-  const espera = Math.min(60000, 10000 * Math.pow(2, intentosReconexion));
+  const espera = Math.min(300000, 10000 * Math.pow(2, Math.min(intentosReconexion, 5)));
   intentosReconexion++;
-  console.log(chalk.yellow('⌛ Reintento ' + intentosReconexion + '/' + MAX_REINTENTOS_CONEXION + ' en ' + Math.round(espera / 1000) + ' segundos.'));
+  console.log(chalk.yellow('⌛ Reintento ' + intentosReconexion + ' en ' + Math.round(espera / 1000) + ' segundos. Motivo: ' + motivo));
+  avisarPanel({ tipo: 'reconectando', mensaje: motivo, intento: intentosReconexion });
   reconexionTimer = setTimeout(() => {
     reconexionTimer = null;
     startProo().catch(e => {
@@ -204,6 +198,16 @@ function programarReconexion(motivo = 'conexión cerrada') {
     });
   }, espera);
 }
+
+// Registrar fallos asíncronos para que no se conviertan en apagados silenciosos.
+process.on('unhandledRejection', reason => {
+  console.error(chalk.red('❌ Promesa rechazada sin manejar:'), reason?.stack || reason);
+});
+process.on('uncaughtException', error => {
+  console.error(chalk.red('❌ Excepción no controlada:'), error?.stack || error);
+  try { global.__naufraSock?.ws?.close(); } catch (e) {}
+  programarReconexion('excepción no controlada: ' + (error?.message || String(error)));
+});
 
 async function startProo() {
   console.log(banner.string);
@@ -292,11 +296,12 @@ async function startProo() {
         console.log(chalk.red("❌ Sesión cerrada. Solo un cierre loggedOut requiere volver a vincular."));
         if (ES_SUBBOT) { avisarPanel({ tipo: 'cerrada' }); setTimeout(() => process.exit(3), 500) }
       } else if (reason === 405) {
-        // Un 405 repetido no se arregla creando sockets nuevos: WhatsApp está
-        // rechazando el handshake. Pausar evita el bucle y conserva la sesión.
-        if (reconexionTimer) { clearTimeout(reconexionTimer); reconexionTimer = null; }
-        console.log(chalk.red("🛑 WhatsApp rechazó el handshake (405). Reconexión automática pausada; la sesión se conserva."));
-        avisarPanel({ tipo: 'error', codigo: 405, mensaje: 'WhatsApp rechazó la conexión (405). Revisar versión WA Web antes de reintentar.' });
+        // Pausa larga para renovar la versión de WA sin abandonar la reconexión.
+        cachedWaVersionAt = 0;
+        intentosReconexion = Math.max(intentosReconexion, 5);
+        console.log(chalk.red("🛑 WhatsApp rechazó el handshake (405). Se conserva la sesión y se renovará la versión antes de reintentar."));
+        avisarPanel({ tipo: 'reconectando', codigo: 405, mensaje: 'Handshake 405: se renovará la versión de WhatsApp Web.' });
+        programarReconexion('handshake 405; renovar versión de WhatsApp Web');
       } else {
         console.log(chalk.yellow("⚠️ Conexión cerrada; se programará una reconexión con espera."));
         avisarPanel({ tipo: 'reconectando', codigo: reason });
@@ -442,7 +447,7 @@ Naufra.ev.on('messages.upsert', async m => {
  body = typeof body === 'string' ? body.trim() : ''
  if (!body.startsWith(prefixo)) return
  const _comandoEntrada = body.slice(prefixo.length).trim().split(/\s+/, 1)[0].toLowerCase()
- if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound'].includes(_comandoEntrada)) return
+ if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'ttdsticker', 'tsticker'].includes(_comandoEntrada)) return
 
 
 const budy = (type === 'conversation') ? info.message.conversation : (type === 'extendedTextMessage') ? info.message.extendedTextMessage.text : ''
@@ -902,7 +907,7 @@ if (!isCmd) return;
 
 // INICIO DE COMANDOS
 // 🔊 Esta instalación está dedicada exclusivamente a stickers con sonido.
-if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'menu', 'help', 'bantuan'].includes(comando)) return;
+if (!['stickersonido', 'stickeraudio', 'saudio', 'ssonido', 'stickersound', 'ttdsticker', 'tsticker', 'menu', 'help', 'bantuan'].includes(comando)) return;
 
 //solo funciona si está activado el bot
 // Si el grupo está en modo admin y el usuario no es admin ni owner, se bloquea su acceso
@@ -915,7 +920,7 @@ if (!botActivo && !isOwner) return
 const comandosConApi = [
   'miapi', 'apikey', 'attp', 'attp2', 'attp3', 'attp4', 'attp5', 'attp6', 'ship',
   'gpt', 'gpt4', 'openai', 'chatgpt', 'ia', 'llama', 'meta', 'simi', 'infocomando', 'infocmd',
-  'ytsearch', 'play', 'play2', 'playvideo', 'ytmp4', 'playdoc', 'fb', 'facebook', 'tiktok', 'x', 'twitter',
+  'ytsearch', 'play', 'play2', 'playvideo', 'ytmp4', 'playdoc', 'fb', 'facebook', 'tiktok', 'ttdsticker', 'tsticker', 'x', 'twitter',
   'mediafire', 'instagram', 'pinterest', 'pin', 'descargarapk', 'apk',
   'horoscopo', 'wikipedia', 'wiki', 'google', 'g', 'clima', 'tiempo', 'mareas', 'marea',
   'hd', 'fullhd', 'remini', 'mejorar', 'removebg', 'quitarfondo', 'sinfondo',
@@ -3370,6 +3375,53 @@ if(!isReg) return enviar(respuesta.registro)
 }
 break;
 
+
+case 'ttdsticker':
+case 'tsticker': {
+  if (!isReg) return enviar(respuesta.registro)
+  if (!q) return enviar(`🎬 Envía un enlace de TikTok.\\n\\nEjemplo: ${prefixo}TTDsticker https://www.tiktok.com/@usuario/video/...`)
+  if (!/^https?:\\/\\/(?:www\\.|vm\\.|vt\\.)?tiktok\\.com\\//i.test(q.trim())) {
+    return enviar('❌ El enlace no parece ser de TikTok.')
+  }
+
+  let stickerPath = null
+  try {
+    await enviar('📥 Descargando el video de TikTok y convirtiéndolo en sticker...')
+    const videoURL = `${APINAUFRA}/tiktok?apikey=${encodeURIComponent(NAUFRA_KEY)}&url=${encodeURIComponent(q.trim())}`
+    const response = await axios.get(videoURL, {
+      responseType: 'arraybuffer',
+      timeout: 90000,
+      maxContentLength: 40 * 1024 * 1024,
+      maxBodyLength: 40 * 1024 * 1024,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36' }
+    })
+    const videoBuffer = Buffer.from(response.data || [])
+    const contentType = String(response.headers?.['content-type'] || '').toLowerCase()
+    if (!videoBuffer.length) throw new Error('La descarga llegó vacía')
+    if (videoBuffer.length > 40 * 1024 * 1024) throw new Error('El video supera el límite de 40 MB')
+    if (contentType.includes('json') || (!contentType.includes('video/') && videoBuffer.subarray(4, 8).toString() !== 'ftyp')) {
+      throw new Error('La API no devolvió un archivo de video válido')
+    }
+
+    const { writeExifVid } = require('./fuction/sticker/exif.js')
+    stickerPath = await writeExifVid(videoBuffer, {
+      packname: Bot || 'NaufraBot',
+      author: 'NaufraBot'
+    }, 5)
+    if (!stickerPath || !fs.existsSync(stickerPath)) throw new Error('No se pudo generar el WebP')
+    const stickerBuffer = fs.readFileSync(stickerPath)
+    if (!stickerBuffer.length) throw new Error('El sticker generado está vacío')
+    await Naufra.sendMessage(from, { sticker: stickerBuffer }, { quoted: info })
+  } catch (e) {
+    console.error('ERROR TIKTOK STICKER:', e?.stack || e)
+    await enviar('❌ No pude convertir ese TikTok en sticker. Prueba con otro enlace.')
+  } finally {
+    if (stickerPath) {
+      try { fs.unlinkSync(stickerPath) } catch (e) {}
+    }
+  }
+}
+break;
 
 case 'tiktok': {
 if(!isReg) return enviar(respuesta.registro)
