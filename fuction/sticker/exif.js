@@ -54,8 +54,8 @@ async function videoToWebp (media, maxDuration = 5) {
 
         const speed = duration > limit ? limit / duration : 1
         const speedFilter = speed < 1 ? `setpts=PTS*${speed.toFixed(8)},` : ''
-        // Decode and encode with one thread; avoid palettegen's extra frame buffers.
-        const videoFilter = speedFilter + "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=12,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=black@0.0,format=yuva420p"
+        // Keep the source dimensions and 15 FPS; avoid palettegen's extra frame buffers.
+        const videoFilter = speedFilter + "setsar=1,fps=15,format=yuva420p"
 
         await new Promise((resolve, reject) => {
             ff(tmpFileIn)
