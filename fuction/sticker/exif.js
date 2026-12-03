@@ -58,8 +58,9 @@ async function videoToWebp (media, maxDuration = 5) {
         // WhatsApp animated stickers require a 512x512 canvas; keep 15 FPS and fit without cropping.
         const videoFilter = speedFilter + "scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1,fps=15,format=yuva420p"
 
-        // Retry with lower quality only when needed to stay below WhatsApp's sticker size limit.
-        for (const quality of [65, 55, 45, 35, 25, 15]) {
+        // Keep the 512x512 canvas and 15 FPS; extend the quality range before rejecting the sticker.
+        let smallestStickerBytes = Infinity
+        for (const quality of [25, 15, 10, 5, 1, 0]) {
             await new Promise((resolve, reject) => {
                 ff(tmpFileIn)
                     .inputOptions(["-threads", "1"])
@@ -84,10 +85,12 @@ async function videoToWebp (media, maxDuration = 5) {
             })
 
             const sticker = fs.readFileSync(tmpFileOut)
+            smallestStickerBytes = Math.min(smallestStickerBytes, sticker.length)
+            console.log('[tiktok-sticker] Compresión WebP:', 'calidad', quality, '-', sticker.length, 'bytes')
             if (sticker.length <= maxStickerBytes) return sticker
         }
 
-        throw new Error('El sticker supera los 500 KB incluso con compresión máxima')
+        throw new Error('El sticker supera los 500 KB. Tamaño mínimo obtenido: ' + smallestStickerBytes + ' bytes')
     } finally {
         for (const file of [tmpFileOut, tmpFileIn]) {
             try { fs.unlinkSync(file) } catch (e) {}
