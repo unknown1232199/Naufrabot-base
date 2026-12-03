@@ -54,10 +54,12 @@ async function videoToWebp (media, maxDuration = 5) {
 
         const speed = duration > limit ? limit / duration : 1
         const speedFilter = speed < 1 ? `setpts=PTS*${speed.toFixed(8)},` : ''
-        const videoFilter = speedFilter + "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15,pad=320:320:-1:-1:color=white@0.0,split[a][b];[a]palettegen=reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse"
+        // Decode and encode with one thread; avoid palettegen's extra frame buffers.
+        const videoFilter = speedFilter + "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=12,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=black@0.0,format=yuva420p"
 
         await new Promise((resolve, reject) => {
             ff(tmpFileIn)
+                .inputOptions(["-threads", "1"])
                 .on("error", reject)
                 .on("end", () => resolve(true))
                 .addOutputOptions([
@@ -65,12 +67,14 @@ async function videoToWebp (media, maxDuration = 5) {
                     "-vf", videoFilter,
                     "-loop", "0",
                     "-t", String(limit),
-                    "-preset", "default",
-                    "-compression_level", "3",
+                    "-preset", "picture",
+                    "-quality", "55",
+                    "-compression_level", "2",
                     "-an",
                     "-vsync", "0",
                     "-threads", "1",
-                    "-filter_threads", "1"
+                    "-filter_threads", "1",
+                    "-filter_complex_threads", "1"
                 ])
                 .toFormat("webp")
                 .save(tmpFileOut)
