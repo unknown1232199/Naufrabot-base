@@ -1021,7 +1021,11 @@ ${prefijosSticker}
 
 Jika video memiliki suara, bot akan menggunakan audio tersebut. Untuk foto, GIF, atau stiker, kirim audio atau pesan suara setelahnya (maksimal 10 detik).
 
-Bot akan membuat stiker yang dapat diputar suaranya saat diketuk. 🎶`);
+Bot akan membuat stiker yang dapat diputar suaranya saat diketuk. 🎶
+
+🎬 *TikTok → Stiker*
+${prefixo}TTDsticker <tautan>
+Gunakan juga ${prefixo}Tsticker.`);
   } else {
     await enviar(`🔊 *STICKERS CON SONIDO*
 
@@ -1032,7 +1036,11 @@ ${prefijosSticker}
 2. Si el video tiene sonido, se usa ese mismo audio.
 3. Si es una imagen, GIF o sticker, envía después un audio o nota de voz de hasta 10 segundos.
 
-El bot enviará un sticker que reproduce el sonido al tocarlo. 🎶`);
+El bot enviará un sticker que reproduce el sonido al tocarlo. 🎶
+
+🎬 *TikTok → Sticker*
+${prefixo}TTDsticker <enlace>
+También puedes usar ${prefixo}Tsticker.`);
   }
 }
 break;
