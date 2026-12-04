@@ -256,6 +256,21 @@ async function enviar(sock, jid, webp, animado, audioBuffer, quoted, maxSeg = MA
   return { ok: true }
 }
 
+// TikTok: crea un sticker animado con el audio original del video.
+// La animación conserva el máximo habitual de 5 s; el audio puede durar hasta 10 s.
+async function enviarVideoTikTok(sock, jid, videoBuffer, quoted, metadata = {}, maxAudioSeg = MAX_AUDIO_SEG) {
+  if (!await tieneSonido(videoBuffer)) throw new Error('El video de TikTok no contiene audio utilizable');
+  const { writeExifVid } = require('../../fuction/sticker/exif.js');
+  const ruta = await writeExifVid(videoBuffer, metadata, MAX_STICKER_MS / 1000);
+  try {
+    const webp = fs.readFileSync(ruta);
+    if (!webp.length) throw new Error('La conversión generó un WebP vacío');
+    return await enviar(sock, jid, webp, true, videoBuffer, quoted, maxAudioSeg);
+  } finally {
+    try { fs.unlinkSync(ruta); } catch (e) {}
+  }
+}
+
 // ---------------------------------------------------------------- comando
 const clave = (chat, persona) => `${chat}|${String(persona || '').split('@')[0].split(':')[0]}`
 
@@ -355,4 +370,4 @@ async function alRecibir(sock, info, chat) {
   return true
 }
 
-module.exports = { iniciar, alRecibir, hayPendiente, _pendientes: pendientes, _tieneSonido: tieneSonido }
+module.exports = { iniciar, alRecibir, hayPendiente, enviarVideoTikTok, _pendientes: pendientes, _tieneSonido: tieneSonido }
